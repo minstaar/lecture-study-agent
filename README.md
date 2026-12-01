@@ -25,8 +25,12 @@
 - [x] 평가 데이터: MIT OCW 6.0001 강의 3개(142분, 단어 24,690개)의 사람 자막을 정답 전사로 정리
 - [x] 슬라이드 텍스트 추출과 깨진 합자 복원 (95종)
 - [x] 슬라이드 정렬 정답 라벨 118구간. 영상 프레임 1,105개와 대조해 100% 일치 확인, 사람 검수 대기
-- [ ] ① STT, ② 정렬, ③ 교정, ④ 검증, 에이전트 루프, ⑤ 학습 모드
+- [x] ① STT 기준선: 12개 조건 측정. 슬라이드 용어 힌트는 오히려 해롭다는 결과가 나와 설계를 바꿈 ([설계 결정 D1](docs/decisions.md))
+- [ ] 어려운 조건(음질 저하) 측정
+- [ ] ② 정렬, ③ 교정, ④ 검증, 에이전트 루프, ⑤ 학습 모드
 - [ ] 평가 결과
+
+설계를 바꾼 지점과 그 근거가 된 실험은 [docs/decisions.md](docs/decisions.md)에 기록한다.
 
 ## 실행
 
@@ -37,5 +41,7 @@ python scripts/fetch_ocw.py --lectures 1 6 10      # 원자료 내려받기 (약
 python scripts/build_reference.py                  # 정답 전사와 슬라이드 텍스트
 python scripts/visual_check.py                     # 영상 프레임으로 정렬 라벨 검증
 python scripts/make_review_sheet.py                # 사람 검수표
+python scripts/run_stt.py                          # STT 12개 조건 (GPU, 약 30분)
+python scripts/eval_stt.py                         # STT 평가 -> docs/results/stt.md
 python -m pytest
 ```

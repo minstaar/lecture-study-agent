@@ -7,4 +7,7 @@ anthropic>=0.40
 scikit-learn>=1.4
 numpy>=1.26
 pytest>=8.0
-# PyAV (av) is installed with faster-whisper and is used to read video frames.
+# PyAV (av) is installed with faster-whisper and is used to read video frames and audio.
+# CUDA 12 runtime for faster-whisper (CTranslate2) on Windows; lsa/stt.py loads these DLLs.
+nvidia-cublas-cu12; sys_platform == "win32"
+nvidia-cudnn-cu12>=9,<10; sys_platform == "win32"
