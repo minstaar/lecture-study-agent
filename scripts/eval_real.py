@@ -141,6 +141,30 @@ def main() -> None:
             ci_r, ci_o = bootstrap(table[a], table[b])
             lines.append(f"| {label}: {a} → {b} | {bb} | {cc} | {p:.3g} | [{ci_r[0]:+.1%}, {ci_r[1]:+.1%}] | [{ci_o[0]:+.0f}, {ci_o[1]:+.0f}] |")
     lines += ["", "Q1만 주 검정이고, 나머지는 다중 비교 보정 없는 탐색적 결과다. 한 강의·한 강의자 녹음에서의 결과다."]
+
+    # Secondary: whole-text scoring against the verbatim gold (where it exists).
+    verb = {cid: d / "gold" / f"{cid}_verbatim.txt" for cid in clip_ids}
+    have = [cid for cid in clip_ids if verb[cid].exists()]
+    if have:
+        import re as _re
+
+        from lsa.metrics import score as _score
+        from lsa.terms import eval_vocabulary
+
+        vocab = eval_vocabulary(slides) | {w for g in golds.values() for t in g for w in normalize(t).split()}
+        refs = {cid: _re.sub(r"\[\?\]", " ", verb[cid].read_text(encoding="utf-8")) for cid in have}
+        lines += ["", f"## 보조 지표: 문장 전체 채점 (받아 적은 정답이 있는 클립 {len(have)}개)", "",
+                  "`[?]`(안 들린 곳)은 정답에서 빼고 채점한다. 교정이 용어 아닌 단어를 망가뜨리지 않았는지 확인하는 용도다.", "",
+                  "| 조건 | WER | 용어 아닌 단어의 WER | 대체/삭제/삽입 |", "|---|---|---|---|"]
+        for cond in sorted(table):
+            texts = json.loads((d / "runs" / f"{cond}.json").read_text(encoding="utf-8"))
+            ss = [_score(refs[cid], texts[cid], vocab) for cid in have]
+            words = sum(s.words for s in ss)
+            err = sum(s.substitutions + s.deletions + s.insertions for s in ss)
+            nt_tot = sum(s.words - s.term_total for s in ss)
+            nt_err = sum(round(s.nonterm_wer * (s.words - s.term_total)) for s in ss)
+            lines.append(f"| {cond} | {err / words:.1%} | {nt_err / nt_tot:.1%} | "
+                         f"{sum(s.substitutions for s in ss)}/{sum(s.deletions for s in ss)}/{sum(s.insertions for s in ss)} |")
     out = ROOT / "docs" / "results" / "real_lecture.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     n = blind_review(d)
