@@ -24,3 +24,6 @@ data/private/
 *.wav
 *.aac
 *.flac
+
+# Gold for the private lecture clips belongs in data/private/, never in the public gold folder
+data/gold/clip*

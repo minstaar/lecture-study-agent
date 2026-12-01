@@ -100,21 +100,28 @@ def score_terms(gold_terms: list[str], hypothesis: str, candidates: set[str]) ->
     candidates: domain terms that could be inserted (slide terms + gold terms); any of
     them appearing more often than spoken counts as an over-correction.
     """
-    hyp = normalize(hypothesis)
     from collections import Counter
 
     gold = Counter(normalize(t) for t in gold_terms)
+    terms = sorted({normalize(c) for c in candidates} | set(gold), key=lambda t: (-len(t.split()), -len(t)))
+    terms = [t for t in terms if t]
+    # Count longest terms first and blank out what they matched, so "encoder" is not
+    # counted again inside "encoder decoder" (in the gold list and in the transcript alike).
+    hyp = normalize(hypothesis)
+    hyp_counts = {}
+    for t in terms:
+        pat = rf"(?<![a-z0-9가-힣]){re.escape(t)}(?![a-z0-9가-힣])"
+        hyp_counts[t] = len(re.findall(pat, hyp))
+        hyp = re.sub(pat, " | ", hyp)
     found, missed = 0, {}
     for term, n in gold.items():
-        k = min(_count(hyp, term), n)
+        k = min(hyp_counts.get(term, 0), n)
         found += k
         if k < n:
             missed[term] = n - k
     added = {}
-    for term in {normalize(c) for c in candidates} | set(gold):
-        if not term:
-            continue
-        excess = _count(hyp, term) - gold.get(term, 0)
+    for term in terms:
+        excess = hyp_counts[term] - gold.get(term, 0)
         if excess > 0:
             added[term] = excess
     return TermScore(sum(gold.values()), found, sum(added.values()), missed, added)

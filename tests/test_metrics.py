@@ -17,6 +17,15 @@ def test_score_terms_counts_found_missed_and_overcorrection():
     assert s.added == {"gan": 1}  # on the slide but never said in this clip
 
 
+def test_score_terms_longest_match_first():
+    gold = ["encoder-decoder", "encoder"]
+    hyp = "an encoder decoder structure, the encoder reduces"
+    s = score_terms(gold, hyp, set())
+    assert (s.spoken, s.found, s.extra) == (2, 2, 0)
+    s2 = score_terms(gold, "an encoder decoder structure", set())
+    assert s2.missed == {"encoder": 1}  # "encoder" inside "encoder decoder" is not a second hit
+
+
 def test_normalize_identifiers_numbers_and_tags():
     assert normalize("It's mult_iter, isPalindrome(s) [INAUDIBLE]") == "its mult iter is palindrome s"
     assert normalize("costs 1,000 ops; pi = 3.14159.") == "costs 1000 ops pi 3.14159"
