@@ -37,6 +37,13 @@ def parse_clova(path: str | Path, total_seconds: float | None = None) -> list[Cu
             starts.append((float(t), []))
         elif starts and ln.strip() and not ln.strip().startswith("clovanote.naver.com"):
             starts[-1][1].append(ln.strip())
+    if not starts:
+        # Some exports have no speaker/time headers (one long paragraph). Split into
+        # ~90-word pieces with approximate times (~35 s each) so the rest still works.
+        words = " ".join(ln.strip() for ln in lines if ln.strip() and "clovanote.naver.com" not in ln).split()
+        size = 90
+        return [Cue(i / size * 35.0, (i / size + 1) * 35.0, " ".join(words[i:i + size]))
+                for i in range(0, len(words), size)]
     cues = []
     for i, (t, body) in enumerate(starts):
         end = starts[i + 1][0] if i + 1 < len(starts) else (total_seconds or t + 20.0)
