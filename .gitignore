@@ -1,0 +1,17 @@
+# Raw lecture materials (MIT OCW, CC BY-NC-SA 4.0) — reproduce with scripts/fetch_ocw.py
+data/raw/
+# Intermediate outputs (STT, alignment, corrections) — reproducible from the pipeline
+data/work/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets
+.env
+
+# Tooling
+*.egg-info/
+.pytest_cache/
