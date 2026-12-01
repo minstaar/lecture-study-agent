@@ -1,0 +1,152 @@
+"""Score the real-lecture clips against the human gold (docs/eval_protocol_real.md).
+
+Reads   <dir>/gold/clipN.txt      one spoken term per line ('#' starts a note, a trailing '?' = unsure, skipped)
+        <dir>/runs/<cond>.json    clip text per condition
+Writes  docs/results/real_lecture.md  aggregate numbers only (the clips stay private)
+        <dir>/review_blind.md      every applied edit, shuffled, without condition names, for a person to judge
+
+Statistics
+- McNemar exact test on paired term occurrences for the primary comparison
+  (clova+noslide vs clova+aligned); other comparisons are exploratory.
+- 95% bootstrap CI over clips (10,000 resamples) for recall and over-correction differences.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+from pathlib import Path
+
+import numpy as np
+from scipy.stats import binomtest
+
+from lsa.metrics import normalize, score_terms
+from lsa.slides import load_slides
+from lsa.terms import hotword_list
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPARISONS = [
+    ("clova+noslide", "clova+aligned", "Q1 (주): 교정 시 슬라이드 유무"),
+    ("clova+aligned", "clova+agent", "Q2: 1회 교정 vs 근거를 더 찾는 에이전트"),
+    ("whisper", "whisper+hint", "Q3: Whisper 용어 힌트 유무"),
+    ("clova", "clova+aligned", "참고: 클로바노트 원본 vs 슬라이드 교정"),
+]
+
+
+def read_gold(path: Path) -> list[str]:
+    terms = []
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        t = ln.split("#", 1)[0].strip()
+        if t and not t.endswith("?"):
+            terms.append(t)
+    return terms
+
+
+def per_clip_counts(gold: list[str], text: str, candidates: set[str]):
+    s = score_terms(gold, text, candidates)
+    found_by_term = {}
+    from collections import Counter
+
+    g = Counter(normalize(t) for t in gold)
+    for t, n in g.items():
+        found_by_term[t] = n - s.missed.get(t, 0)
+    return s, found_by_term
+
+
+def mcnemar(found_a: list[dict], found_b: list[dict]) -> tuple[int, int, float]:
+    """b = occurrences right only in A, c = right only in B (paired by term within each clip)."""
+    b = c = 0
+    for fa, fb in zip(found_a, found_b):
+        for t in fa:
+            b += max(0, fa[t] - fb[t])
+            c += max(0, fb[t] - fa[t])
+    p = binomtest(min(b, c), b + c, 0.5).pvalue if b + c else 1.0
+    return b, c, p
+
+
+def bootstrap(clip_rows_a, clip_rows_b, seed=0, n=10_000):
+    rng = np.random.default_rng(seed)
+    k = len(clip_rows_a)
+    rec, over = [], []
+    for _ in range(n):
+        idx = rng.integers(0, k, k)
+        sp = sum(clip_rows_a[i].spoken for i in idx)
+        if sp == 0:
+            continue
+        rec.append((sum(clip_rows_b[i].found for i in idx) - sum(clip_rows_a[i].found for i in idx)) / sp)
+        over.append(sum(clip_rows_b[i].extra for i in idx) - sum(clip_rows_a[i].extra for i in idx))
+    return np.percentile(rec, [2.5, 97.5]), np.percentile(over, [2.5, 97.5])
+
+
+def blind_review(d: Path, seed: int = 7) -> int:
+    edits = json.loads((d / "runs" / "edits.json").read_text(encoding="utf-8"))
+    items = {}
+    for key, conds in edits.items():
+        for cond, lst in conds.items():
+            for e in lst:
+                if e["applied"]:
+                    items.setdefault((key, e["original"], e["corrected"]), set()).add(cond)
+    rows = list(items.items())
+    random.Random(seed).shuffle(rows)
+    lines = ["# 변경 판정표 (조건 이름 없이 섞음, 비공개)", "",
+             "녹음을 들으며 각 변경이 맞으면 `O`, 틀리면 `X`, 판단할 수 없으면 `?`를 `판정` 칸에 적어 주세요.", "",
+             "| # | 위치 | 원래 | 바뀐 것 | 판정 | 메모 |", "|---|---|---|---|---|---|"]
+    key_map = {}
+    for i, ((key, o, c), conds) in enumerate(rows, 1):
+        lines.append(f"| {i} | {key} | {o} | {c} |  |  |")
+        key_map[i] = {"where": key, "original": o, "corrected": c, "conditions": sorted(conds)}
+    (d / "review_blind.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (d / "review_blind_key.json").write_text(json.dumps(key_map, ensure_ascii=False, indent=1), encoding="utf-8")
+    return len(rows)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--slides", nargs="+", required=True)
+    args = ap.parse_args()
+    d = Path(args.dir)
+    meta = json.loads((d / "clips.json").read_text(encoding="utf-8"))
+    clip_ids = [c["id"] for c in meta["clips"]]
+    golds = {cid: read_gold(d / "gold" / f"{cid}.txt") for cid in clip_ids}
+    if not any(golds.values()):
+        raise SystemExit("gold files are empty: write the spoken terms first")
+    slides = [s for pdf in args.slides for s in load_slides(pdf)]
+    candidates = set(hotword_list(slides, 300)) | {t for g in golds.values() for t in g}
+    conds = [p.stem for p in (d / "runs").glob("*.json") if p.stem not in ("agent_traces", "edits")]
+
+    table, found = {}, {}
+    for cond in conds:
+        texts = json.loads((d / "runs" / f"{cond}.json").read_text(encoding="utf-8"))
+        rows = [per_clip_counts(golds[cid], texts[cid], candidates) for cid in clip_ids]
+        table[cond] = [r[0] for r in rows]
+        found[cond] = [r[1] for r in rows]
+
+    spoken = sum(len(g) for g in golds.values())
+    lines = ["# 실제 수업 녹음 평가 결과", "",
+             f"사전 등록: [docs/eval_protocol_real.md](../eval_protocol_real.md). 클립 {len(clip_ids)}개 "
+             f"(총 {sum(c['end'] - c['start'] for c in meta['clips']) / 60:.1f}분), 정답 용어 발화 {spoken}개(사람이 직접 듣고 작성).",
+             "녹음·전사본·강의자료는 공개하지 않는다. 아래는 집계 수치다.", "",
+             "| 조건 | 용어 재현율 | 과잉 교정(말하지 않은 용어 삽입) |", "|---|---|---|"]
+    for cond in sorted(table):
+        rows = table[cond]
+        f, sp, ex = sum(r.found for r in rows), sum(r.spoken for r in rows), sum(r.extra for r in rows)
+        lines.append(f"| {cond} | {f}/{sp} = {f / sp:.1%} | {ex} |")
+    lines += ["", "| 비교 | A만 맞음 | B만 맞음 | McNemar p | 재현율 차이 95% CI (B−A) | 과잉 교정 차이 95% CI (B−A) |",
+              "|---|---|---|---|---|---|"]
+    for a, b, label in COMPARISONS:
+        if a in table and b in table:
+            bb, cc, p = mcnemar(found[a], found[b])
+            ci_r, ci_o = bootstrap(table[a], table[b])
+            lines.append(f"| {label}: {a} → {b} | {bb} | {cc} | {p:.3g} | [{ci_r[0]:+.1%}, {ci_r[1]:+.1%}] | [{ci_o[0]:+.0f}, {ci_o[1]:+.0f}] |")
+    lines += ["", "Q1만 주 검정이고, 나머지는 다중 비교 보정 없는 탐색적 결과다. 한 강의·한 강의자 녹음에서의 결과다."]
+    out = ROOT / "docs" / "results" / "real_lecture.md"
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    n = blind_review(d)
+    print("\n".join(lines))
+    print(f"\nblind review sheet: {n} edits -> {d / 'review_blind.md'}")
+
+
+if __name__ == "__main__":
+    main()
