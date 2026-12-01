@@ -1,4 +1,20 @@
-from lsa.metrics import normalize, score, term_mistakes
+from lsa.metrics import error_type, normalize, score, score_terms, term_mistakes
+
+
+def test_hangul_is_kept_and_error_types():
+    assert normalize("그래서 칸볼루션 convolution 샘플 데이라") == "그래서 칸볼루션 convolution 샘플 데이라"
+    assert error_type("칸볼루션") == "음차"
+    assert error_type("discliminative") == "오인식"
+    assert error_type("") == "누락"
+
+
+def test_score_terms_counts_found_missed_and_overcorrection():
+    gold = ["generative model", "discriminative", "discriminative"]
+    hyp = "the generative model vs 디스크리미네이티브 and discriminative, also a GAN"
+    s = score_terms(gold, hyp, {"GAN", "diffusion"})
+    assert (s.spoken, s.found) == (3, 2)
+    assert s.missed == {"discriminative": 1}
+    assert s.added == {"gan": 1}  # on the slide but never said in this clip
 
 
 def test_normalize_identifiers_numbers_and_tags():
