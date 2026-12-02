@@ -79,3 +79,29 @@ def test_decision_labels_drop_copied_marks():
     from lsa.trail import check_section
     tr = check_section(["mu and sigma"], "⟨U⟩ and ⟨Sigma,⟩ are shown", decisions=[{"heard": "⟨U⟩", "decided": "mu."}])
     assert tr["decisions"][0]["heard"] == "U" and tr["decisions"][0]["decided"] == "mu"
+
+
+def test_korean_nouns_supported_by_characters_and_declared_decisions():
+    # the analyser splits transliterations differently in different sentences, and "각각" is an adverb in the transcript
+    raw = "베이지룸은 많이 쓰니까 각각 CPT에 붙어 있다"
+    assert unsupported_words("베이즈 정리를 많이 쓴다.", raw, allowed={"베이즈", "정리를"}, language="ko") == []
+    assert unsupported_words("각각에 CPT가 붙어 있다.", raw, language="ko") == []
+    assert unsupported_words("역수를 취한다.", raw, language="ko") == ["역수"]
+
+
+def test_source_status_tells_short_from_missing():
+    from lsa.trail import source_status
+    raw = "베이지룸은 많이 쓰니까 우리가"
+    assert source_status("많이 쓰니까", raw) == "found"  # short quotes must match exactly, and do
+    assert source_status("쓰니", raw) == "too short"
+    assert source_status("", raw) == "missing"
+    assert source_status("적게 쓰니까", raw) == "not found"
+
+
+def test_decision_mark_goes_to_its_own_sentence():
+    from lsa.trail import check_section
+    raw = "알람이 울리면 이웃이 나한테 연락이 와요"
+    tr = check_section(["알람이 울린다.", "이웃이 알람이 울렸다고 전화한다."], raw,
+                       decisions=[{"heard": "연락이", "decided": "알람이"}],
+                       sources=["알람이 울리면", "이웃이 나한테 연락이 와요"], language="ko")
+    assert tr["decisions"][0]["sentence"] == 2  # not sentence 1, whose transcript already says 알람이

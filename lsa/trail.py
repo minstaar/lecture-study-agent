@@ -83,9 +83,13 @@ def unsupported_words(text: str, support: str, allowed: set[str] = frozenset(), 
     if is_korean(language) and has_hangul(text):
         # No Korean word-frequency list here (wordfreq needs MeCab for Korean), so every Korean noun of two or
         # more syllables counts as content; one-syllable nouns (것, 수, 값) are mostly grammar or too short to judge.
-        ok_ko = set(ko_units(support + " " + " ".join(allowed)))
+        # A noun is supported if it is a noun of the support, or occurs in it as characters at all: the analyser
+        # splits the same transliterated word differently in different sentences ("베이즈 정리를" gave "이즈"),
+        # and a word can be a noun in one place and an adverb in the other ("각각"). Found in the first test.
+        both = support + " " + " ".join(allowed)
+        ok_ko, flat = set(ko_units(both)), _flat(both)
         for u in ko_units(text):
-            if has_hangul(u) and len(u) >= 2 and u not in ok_ko and u not in out:
+            if has_hangul(u) and len(u) >= 2 and u not in ok_ko and u not in flat and u not in out:
                 out.append(u)
     return out
 
@@ -96,15 +100,24 @@ def _flat(s: str) -> str:
     return re.sub(r"[^a-z0-9가-힣]", "", s.lower())
 
 
-def source_found(source: str, support: str, threshold: float = 85.0) -> bool:
-    """The quoted stretch occurs in the transcript or re-listens, allowing small differences (a quote retyped
-    with other punctuation or spacing, or a word off)."""
+def source_status(source: str | None, support: str, threshold: float = 85.0) -> str:
+    """missing | too short | found | not found. Found = the quoted stretch occurs in the transcript or re-listens,
+    allowing small differences (other punctuation or spacing, a word off) for quotes long enough to place;
+    short quotes must occur exactly (a fuzzy match of a few characters is found almost anywhere)."""
     from rapidfuzz import fuzz
 
+    if not (source or "").strip():
+        return "missing"
     q, t = _flat(source), _flat(support)
-    if len(q) < 6:
-        return False  # too short to tell where it comes from
-    return q in t or fuzz.partial_ratio(q, t) >= threshold
+    if len(q) < 4:
+        return "too short"
+    if q in t or (len(q) >= 8 and fuzz.partial_ratio(q, t) >= threshold):
+        return "found"
+    return "not found"
+
+
+def source_found(source: str, support: str) -> bool:
+    return source_status(source, support) == "found"
 
 
 def completes_cut_sentence(text: str, raw: str) -> bool:
@@ -150,19 +163,39 @@ def check_section(sentences: list[str], raw: str, heard: str = "", decisions: li
     for d in decisions:
         h, dd = _label(d.get("heard")), _label(d.get("decided"))
         if h and dd and heard_in(h, support):
-            valid.append({"heard": h, "decided": dd, "reason": d.get("reason", "")})
+            valid.append({"heard": h, "decided": dd, "reason": d.get("reason", ""), "sentence": d.get("sentence")})
         else:
-            rejected.append({**d, "why": "the 'heard' words are not in this section's transcript or re-listens"})
+            rejected.append({**d, "why": "the 'heard' words are not in this section's transcript or re-listens "
+                                         "(copy them exactly as the transcript has them)"})
+    srcs = [(sources[i] if sources and i < len(sources) else None) or "" for i in range(len(sentences))]
+    for d in valid:
+        d["sentence"] = _decision_sentence(d, sentences, srcs)
+    # A declared decision covers the whole section (the decided word may be used again later), but its mark is
+    # shown once, in the sentence it belongs to.
     allowed = {w for d in valid for w in d["decided"].split()}
     per = []
     for i, s in enumerate(sentences):
         last = i == len(sentences) - 1
-        src = (sources[i] if sources and i < len(sources) else None) or ""
         per.append({"unsupported": unsupported_words(s, support, allowed, language),
                     "completes_cut_sentence": completes_cut_sentence(s, raw) if last else False,
-                    "source": src, "source_found": source_found(src, support) if src.strip() else None})
+                    "source": srcs[i], "source_status": source_status(srcs[i], support)})
     return {"sentences": per, "decisions": valid, "rejected_decisions": rejected,
             "changes": diff_changes(raw, " ".join(sentences))}
+
+
+def _decision_sentence(d: dict, sentences: list[str], sources: list[str]) -> int | None:
+    """1-based sentence a decision belongs to: the one the writer named, else the first whose source quote contains
+    the heard words, else the first that uses the decided words. In the first Korean test the mark went to the first
+    sentence using the word anywhere in the section, so a sentence whose transcript already said "알람이" was shown
+    as {알람이|원문: 연락이}."""
+    k = d.get("sentence")
+    if isinstance(k, int) and 1 <= k <= len(sentences) and d["decided"] in sentences[k - 1]:
+        return k
+    uses = [i + 1 for i, s in enumerate(sentences) if d["decided"] in s]
+    for i in uses:
+        if sources[i - 1] and heard_in(d["heard"], sources[i - 1]):
+            return i
+    return uses[0] if uses else None  # None: no sentence shows the decided words, so the mark would be lost
 
 
 def check_sentence(text: str, raw: str, heard: str = "", decisions: list[dict] | None = None) -> dict:

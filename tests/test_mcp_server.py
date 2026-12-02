@@ -30,3 +30,24 @@ def test_set_section_slide_splits_and_records(tmp_path, monkeypatch):
     assert [(s["id"], s["slide"], s["start"], s["end"]) for s in secs] == [(1, 1, 0, 10.0), (2, 2, 10.0, 25)]
     assert out["change"]["from"] == 1 and out["change"]["split_from"] == 1
     assert json.loads((tmp_path / "lecture.json").read_text(encoding="utf-8"))["slide_changes"][0]["to"] == 2
+
+
+def test_split_part_keeps_the_automatic_slide(tmp_path, monkeypatch):
+    import json
+    from lsa.lecture import Lecture
+    from lsa.slides import Slide
+
+    seg = lambda t0, txt: {"start": t0, "end": t0 + 5, "text": txt,
+                           "words": [{"word": " " + txt, "start": t0, "end": t0 + 5, "prob": 0.9}]}
+    (tmp_path / "transcript.json").write_text(json.dumps({"model": "x", "language": "ko", "segments": [
+        seg(0, "알람"), seg(10, "지진")]}), encoding="utf-8")
+    (tmp_path / "lecture.json").write_text(json.dumps({"audio": "a.m4a", "slides": [], "duration": 15, "sections": [
+        {"id": 1, "slide": 3, "start": 0, "end": 15, "title": "C"}]}), encoding="utf-8")
+    monkeypatch.setattr("lsa.lecture._deck", lambda pdfs: [Slide(k, t, t) for k, t in ((1, "A"), (2, "B"), (3, "C"))])
+    lec = Lecture(str(tmp_path))
+    lec.set_section_slide(1, 2, "first fix")
+    out = lec.set_section_slide(1, 1, "talk moves on", from_time=10)
+    assert out["change"]["auto_slide"] == 3 and out["change"]["from"] == 2
+    lec.explanations = {}
+    md = lec.export().read_text(encoding="utf-8")
+    assert "슬라이드 정렬 수정 기록" in md and "first fix" in md

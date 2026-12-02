@@ -30,6 +30,8 @@ def main() -> None:
     ap.add_argument("--models", nargs="+", default=["large-v3", "small"])
     ap.add_argument("--hints", nargs="+", default=["none", "slides"])
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--no-condition", action="store_true",
+                    help="do not feed the previous text to the decoder (saved as hint 'none-nocond')")
     args = ap.parse_args()
 
     for lec in args.lectures:
@@ -38,16 +40,17 @@ def main() -> None:
         slides = load_slides(RAW / name / "slides.pdf")
         for model in args.models:
             for hint in args.hints:
-                out = WORK / name / "stt" / f"{model}__{hint}.json"
+                tag = hint + ("-nocond" if args.no_condition else "")
+                out = WORK / name / "stt" / f"{model}__{tag}.json"
                 if out.exists() and not args.force:
                     print(f"{name} {model} {hint}: exists")
                     continue
                 hot = hotword_list(slides) if hint == "slides" else None
                 t0 = time.time()
-                segs = transcribe(audio, model=model, hotwords=hot)
+                segs = transcribe(audio, model=model, hotwords=hot, condition_on_previous_text=not args.no_condition)
                 secs = time.time() - t0
                 out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_text(json.dumps({"model": model, "hint": hint, "hotwords": hot,
+                out.write_text(json.dumps({"model": model, "hint": tag, "hotwords": hot,
                                            "seconds": round(secs, 1), "segments": to_json(segs)},
                                           ensure_ascii=False), encoding="utf-8")
                 print(f"{name} {model} {hint}: {len(segs)} segments in {secs:.0f}s", flush=True)

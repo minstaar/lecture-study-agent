@@ -28,6 +28,8 @@ save_explanation. Rules (from measured failures of earlier versions):
   low confidence. Math symbols are often misheard ("theta" as "data", "phi" as "P"), and in a Korean lecture
   English terms are often written in Hangul.
 - For flagged words that matter for the meaning, call listen_again on that time range before deciding.
+- get_section lists `no_transcript` stretches (30 s+ without words). Quiet or distant speech is often
+  dropped there; listen_again to find out whether the lecturer was talking.
   Listening again never uses hints: hints made the recogniser invent text.
 - Write what the lecturer explained, in clear sentences. Do not summarise away steps.
 - Every sentence has a `source`: the transcript words it explains, copied (a phrase to a sentence, without
@@ -97,7 +99,8 @@ def save_explanation(section_id: int, sentences: list[dict], decisions: list[dic
 
     sentences: [{"text": str, "source": copied transcript words it explains, "start": seconds, "end": seconds}]
                covering the section in order.
-    decisions: [{"heard": exact transcript words, "decided": what you wrote instead, "reason": str}].
+    decisions: [{"heard": exact transcript words, "decided": what you wrote instead, "reason": str,
+                "sentence": 1-based sentence it belongs to (optional; else the sentence whose source has the heard words)}].
     notes: additions the lecturer did not say (shown as [보충]).
     Returns warnings to fix (words with no source, sources not found, finished cut sentences, rejected
     decisions) and the rendered markdown."""

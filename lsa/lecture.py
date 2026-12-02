@@ -37,16 +37,17 @@ def _deck(pdfs: list[str]):
 
 def prepare(audio: str, slides: list[str], workdir: str, model: str = "large-v3", language: str | None = "en") -> dict:
     from lsa.audio import load_audio
-    from lsa.stt import to_json, transcribe
+    from lsa.stt import repair_loops, to_json, transcribe
 
     wd = Path(workdir)
     wd.mkdir(parents=True, exist_ok=True)
     tr = wd / "transcript.json"
     if not tr.exists():
         t0 = time.time()
-        segs = transcribe(load_audio(audio), model=model, language=language)
+        pcm = load_audio(audio)
+        segs, repairs = repair_loops(pcm, transcribe(pcm, model=model, language=language), model, language)
         tr.write_text(json.dumps({"model": model, "language": language, "seconds": round(time.time() - t0, 1),
-                                  "segments": to_json(segs)},
+                                  "loop_repairs": repairs, "segments": to_json(segs)},
                                  ensure_ascii=False), encoding="utf-8")
     info = json.loads(tr.read_text(encoding="utf-8"))
     segs = info["segments"]
@@ -119,7 +120,14 @@ class Lecture:
         slide = self.by_num[s["slide"]]
         return {"id": sid, "slide": s["slide"], "title": slide.title, "start": s["start"], "end": s["end"],
                 "time": f"{mmss(s['start'])}-{mmss(s['end'])}", "slide_text": slide.text,
-                "transcript": self.raw_text(s["start"], s["end"])}
+                "transcript": self.raw_text(s["start"], s["end"]), "no_transcript": self.gaps(s["start"], s["end"])}
+
+    def gaps(self, start: float, end: float, min_len: float = 30.0) -> list[str]:
+        """Stretches of min_len+ seconds with no transcribed word. Voice detection drops quiet, distant speech
+        (the first minutes of the Korean test lecture: a re-listen without it heard the lecture), so these are
+        places to listen_again, not necessarily silence."""
+        times = [start] + [w.start for w in self._words(start, end)] + [end]
+        return [f"{mmss(a)}-{mmss(b)} ({a:.0f}-{b:.0f}s)" for a, b in zip(times, times[1:]) if b - a >= min_len]
 
     def search_slides(self, query: str, k: int = 3) -> list[dict]:
         from lsa.agent import SlideIndex
@@ -155,18 +163,24 @@ class Lecture:
         tr = check_section(texts, raw, heard, decisions, [s.get("source") for s in sentences], self.language)
         checked, warnings = [], []
         for i, (s, st) in enumerate(zip(sentences, tr["sentences"]), 1):
-            trail = {**st, "decisions": tr["decisions"]}
+            trail = {**st, "decisions": [d for d in tr["decisions"] if d["sentence"] == i]}
             checked.append({"text": s["text"], "source": s.get("source", ""), "start": float(s.get("start", sec["start"])),
                             "end": float(s.get("end", sec["end"])), "trail": st, "markdown": render(s["text"], trail)})
             if st["unsupported"]:
                 warnings.append(f"sentence {i}: not in this section's transcript or re-listens: {', '.join(st['unsupported'])} "
                                 "(move to notes as an addition, declare as a decision, or remove)")
-            if st["source_found"] is None:
+            if st["source_status"] == "missing":
                 warnings.append(f"sentence {i}: no source; add the transcript words it explains, copied")
-            elif not st["source_found"]:
+            elif st["source_status"] == "too short":
+                warnings.append(f"sentence {i}: source too short to locate; quote a few more words")
+            elif st["source_status"] == "not found":
                 warnings.append(f"sentence {i}: source not found in this section's transcript or re-listens; copy it exactly")
             if st["completes_cut_sentence"]:
                 warnings.append(f"sentence {i}: the section's transcript stops mid-sentence, but your last sentence is finished; end it with …")
+        for d in tr["decisions"]:
+            if d["sentence"] is None:
+                warnings.append(f"decision {d['heard']!r} -> {d['decided']!r}: no sentence contains {d['decided']!r} "
+                                "exactly, so the mark cannot be shown; make `decided` the words as written in the sentence")
         for r in tr["rejected_decisions"]:
             warnings.append(f"decision {r.get('heard')!r} -> {r.get('decided')!r} rejected: {r['why']}")
         self.explanations[str(sid)] = {"section": sid, "sentences": checked, "decisions": decisions, "notes": notes,
@@ -192,7 +206,11 @@ class Lecture:
             sec["end"] = float(from_time)
             secs.append(target)
             secs.sort(key=lambda x: x["start"])
-        change = {"section": target["id"], "from": target["slide"], "to": slide, "reason": reason.strip(),
+        # the slide the automatic alignment gave, kept through later changes and splits (the first test showed
+        # "원래 28" for a split part whose automatic slide was 29, because 28 was the agent's own earlier change)
+        target.setdefault("auto_slide", sec.get("auto_slide", sec["slide"]) if target is not sec else sec["slide"])
+        change = {"section": target["id"], "from": target["slide"], "auto_slide": target["auto_slide"], "to": slide,
+                  "reason": reason.strip(),
                   "split_from": sid if target is not sec else None, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
         target["slide"], target["title"] = slide, self.by_num[slide].title[:80]
         target["slide_set_by"] = "agent"
@@ -220,15 +238,28 @@ class Lecture:
             if not ex:
                 continue
             fixed = [c for c in self.meta.get("slide_changes", []) if c["section"] == s["id"]]
-            note = f" (슬라이드 정렬 수정: 원래 {fixed[0]['from']}, 이유: {fixed[-1]['reason']})" if fixed else ""
+            note = (f" (슬라이드 정렬 수정: 자동 정렬은 {s.get('auto_slide', fixed[0]['from'])}, 이유: {fixed[-1]['reason']})"
+                    if fixed else "")
             lines += [f"## [{mmss(s['start'])}–{mmss(s['end'])}] 슬라이드 {s['slide']}: {s['title']}{note}", ""]
             for c in ex["sentences"]:
                 lines.append(f"- `{mmss(c['start'])}` {c['markdown']}")
+                if c.get("source"):
+                    lines.append(f"  - 근거: “{c['source']}”")
             for n in ex["notes"]:
                 if n.strip():
                     lines.append(f"- [보충: {n}]")
             lines += ["", "<details><summary>원문 층 (Whisper, 수정 없음)</summary>", "",
                       self.raw_text(s["start"], s["end"]), "", "</details>", ""]
+        changes = self.meta.get("slide_changes", [])
+        if changes:
+            # every alignment fix, including sections that have no explanation (the first test's notes hid them)
+            lines += ["## 슬라이드 정렬 수정 기록", "", "| 구간 | 자동 정렬 | 바뀜 | 이유 |", "|---|---|---|---|"]
+            by_id = {x["id"]: x for x in self.meta["sections"]}
+            for c in changes:
+                sec = by_id.get(c["section"], {})
+                when = f"{mmss(sec['start'])}–{mmss(sec['end'])}" if sec else str(c["section"])
+                lines.append(f"| {when} | {c.get('auto_slide', c['from'])} | {c['from']} → {c['to']} | {c['reason']} |")
+            lines.append("")
         out = self.wd / "study_notes.md"
         out.write_text("\n".join(lines), encoding="utf-8")
         return out
