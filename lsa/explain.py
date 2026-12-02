@@ -224,6 +224,14 @@ _META = re.compile(r"transcript|corrected|misheard|placeholder|assum|resolved|pr
 
 
 
+_GREEK = {"alpha", "beta", "gamma", "delta", "epsilon", "theta", "lambda", "mu", "sigma", "phi", "psi", "pi", "nabla",
+          "μ", "σ", "θ", "φ", "ψ", "π", "λ", "∇"}
+
+# general math / machine-learning words a symbol is often read as ("0 V" -> "0 mean"), added to the slide vocabulary
+_MATH_TERMS = {"mean", "variance", "covariance", "loss", "gradient", "probability", "density", "distribution", "likelihood",
+               "prior", "posterior", "parameter", "parameters", "expectation", "entropy", "divergence", "integral",
+               "derivative", "log", "sum", "product", "noise", "sample", "samples", "latent", "encoder", "decoder"}
+
 _PROTECTED = re.compile(r"(\{[^{}]*\}|⟪[^⟪⟫]*⟫|\[보충:[^\]]*\]|\[불명확[^\]]*\])")
 
 
@@ -260,12 +268,37 @@ def mark_unlisted_changes(text: str, raw: str, domain: set[str] = frozenset()) -
         if op != "replace" or not (1 <= a1 - a0 <= 2) or not (1 <= b1 - b0 <= 2):
             continue
         old_w, new_w = raw_norm[a0:a1], out_norm[b0:b1]
-        if not any(new_w) or set(new_w) <= set(raw_norm):
+        if not any(new_w):
             continue
-        symbolish = any(len(x) == 1 for x in old_w + new_w)
+        # a symbol change: a single-letter symbol on the transcript side becoming another letter, a Greek
+        # letter name, or a lecture term ("C" -> "Z", "U" -> "mu", "V" -> "mean"). The English words "a" and "I"
+        # are not symbols: treating them as symbols produced marks like {a|원문: the}.
+        def _sym(x: str) -> bool:
+            return len(x) == 1 and x.isalpha() and x not in ("a", "i")
+        old_sym = any(_sym(x) for x in old_w)
+        new_symbolic = any(_sym(x) or x in _GREEK or (x in domain) for x in new_w)
+        symbolish = old_sym and new_symbolic
+        # a symbol swap (C -> Z) is a change even if the new symbol appears elsewhere in the piece
+        # (seen on fresh clips: "the C" became "the Z" unmarked because Z occurs earlier in the piece)
+        if not symbolish and set(new_w) <= set(raw_norm):
+            continue
+        if [_stem(x) for x in old_w] == [_stem(x) for x in new_w]:
+            continue  # singular/plural only ({model|원문: models})
         technical = any(x and x in domain for x in new_w)
         if symbolish or technical:
-            marks[where[b0]] = (b1 - b0, " ".join(raw_words[a0:a1]))
+            label = " ".join(raw_words[a0:a1])
+            # paraphrasing can pair the new word with an unrelated raw word ({maximum|원문: evaluation});
+            # prefer the closest-spelled raw word within a few words when it is clearly closer
+            if len(new_w) == 1 and not symbolish:
+                from rapidfuzz import fuzz
+
+                lo, hi = max(a0 - 5, 0), min(a1 + 5, len(raw_norm))
+                best = max(range(lo, hi), key=lambda k: fuzz.ratio(raw_norm[k], new_w[0]))
+                if fuzz.ratio(raw_norm[best], new_w[0]) >= 60 > fuzz.ratio(" ".join(old_w), new_w[0]):
+                    label = raw_words[best]
+                    if _stem(raw_norm[best]) == _stem(new_w[0]):
+                        continue  # the closest raw word is the same word (plural/singular): reworded, not changed
+            marks[where[b0]] = (b1 - b0, label)
     if not marks:
         return text, 0
     new_parts = list(parts)
@@ -303,7 +336,90 @@ def mark_unfinished(text: str, raw: str) -> tuple[str, bool]:
     head, last = (m.group(1) or ""), m.group(2)
     if "⟪" in last and last.strip().startswith("⟪"):
         return text, False
+    # the last sentence only repeats how the transcript ends: nothing was completed
+    last_toks = [_norm_tok(x) for x in last.split() if _norm_tok(x)]
+    raw_toks = [_norm_tok(x) for x in raw.split() if _norm_tok(x)]
+    k = min(4, len(last_toks))
+    if k and last_toks[-k:] == raw_toks[-k:]:
+        return text, False
     return (head + "⟪" + last.strip() + "⟫" + notes).strip(), True
+
+
+def lecture_vocabulary(slides, slide_terms) -> set[str]:
+    """Words of the lecture's own vocabulary, without everyday function words ("of", "with", "the"),
+    which produced marks like {of|원문: data and}. Kept: "loss" (zipf 5.07), "mean"."""
+    from lsa.slides import _zipf
+
+    words = {_norm_tok(w) for s in slides for w in (s.title + " " + s.text).split()} | {_norm_tok(x) for x in slide_terms}
+    return {w for w in words if w and len(w) > 1 and _zipf(w) < 6.0} | _MATH_TERMS
+
+
+def render_decisions(text: str, decisions: list[dict], raw_plain: str) -> tuple[str, set[str]]:
+    """Render the model's context decisions as {decided|원문: heard}, outside existing marks only."""
+    from rapidfuzz import fuzz
+
+    decided_words: set[str] = set()
+    # the model sometimes lists several "heard" words for one decision ({V -> variance}, {variation -> variance}):
+    # keep the one spelled most like the decision
+    best: dict[str, dict] = {}
+    for dcs in decisions or []:
+        h = (dcs.get("heard") or "").replace("⟨", "").replace("⟩", "").strip()
+        dd = (dcs.get("decided") or "").strip()
+        if not h or not dd:
+            continue
+        k = dd.lower()
+        if k not in best or fuzz.ratio(h.lower(), k) > fuzz.ratio(best[k]["heard"].lower(), k):
+            best[k] = {"heard": h, "decided": dd}
+    for dcs in best.values():
+        h, dd = dcs["heard"], dcs["decided"]
+        same = re.sub(r"[^a-z0-9]", "", h.lower()) == re.sub(r"[^a-z0-9]", "", dd.lower())
+        if same or h.lower() not in raw_plain.lower():
+            continue  # nothing was decided (case/hyphen only) or the "heard" text is not in the transcript
+        d_toks = [_norm_tok(x) for x in dd.split() if _norm_tok(x)]
+        h_toks = [_norm_tok(x) for x in h.split() if _norm_tok(x)]
+        if [_stem(x) for x in d_toks] == [_stem(x) for x in h_toks]:
+            continue  # singular/plural only ({model|원문: models})
+        # Not filtered: decisions whose words already occur in the transcript. {maximum|원문: evaluation} (a dropped
+        # filler) and {sample variance|원문: b in n} (a dropped "mean") look the same to code; dropping the filter
+        # keeps a harmless extra mark in the first case so the second, a real error, stays visible.
+        pat = r"(?<![A-Za-z0-9])" + re.escape(dd) + r"(?![A-Za-z0-9])"
+        # only outside existing marks: a second decision used to land inside the first one's braces
+        segs = re.split(r"(\{[^{}]*\})", text)
+        for si, seg in enumerate(segs):
+            if not seg.startswith("{") and re.search(pat, seg):
+                segs[si] = re.sub(pat, "{" + dd + "|원문: " + h + "}", seg, count=1)
+                decided_words |= set(re.findall(r"[a-z0-9]+", dd.lower()))
+                break
+        text = "".join(segs)
+    return text, decided_words
+
+
+def render_piece(data: dict, raw_plain: str, heard: str, domain: set[str], start: float) -> dict:
+    """Turn the model's output for one piece into the study text with its trail. Pure code, so saved model
+    outputs can be re-rendered when the marking rules change."""
+    text = data.get("text", "") or ""
+    text, decided_words = render_decisions(text, data.get("decisions", []), raw_plain)
+    # mark content found in neither the transcript nor the re-listen
+    rendered, n_unsup = [], 0
+    for part in re.split(r"(\{[^{}]*\})", text):
+        if part.startswith("{"):
+            rendered.append(part)
+        else:
+            m, k = mark_unsupported(part, raw_plain + " " + heard, decided_words)
+            rendered.append(m)
+            n_unsup += k
+    final = re.sub(r"\s+", " ", " ".join(x.strip() for x in rendered if x.strip())).strip()
+    final = final.replace("⟨", "").replace("⟩", "")  # input flags copied by the model are not part of the text
+    final, n_unlisted = mark_unlisted_changes(final, raw_plain, domain)
+    final, unfinished = mark_unfinished(final, raw_plain)
+    if not text.strip():
+        final = f"[불명확 {mmss(start)}]"
+    for note in data.get("notes", []) or []:
+        if note.strip() and not _META.search(note):  # notes about the rewriting itself are not for the student
+            final += f" [보충: {note.strip()}]"
+    return {"text": final, "unsupported_runs": n_unsup, "unlisted_changes": n_unlisted, "unfinished_marked": unfinished,
+            "model_text": data.get("text", ""), "raw": raw_plain, "notes": data.get("notes", []),
+            "decisions": data.get("decisions", [])}
 
 
 def explain_v2(words: list[Word], slides_here, listener, slide_terms: set[str], think: bool = True) -> Explanation:
@@ -312,7 +428,7 @@ def explain_v2(words: list[Word], slides_here, listener, slide_terms: set[str], 
     flagged = {words[k].i for s in spans for k in range(s.first, s.last + 1)}
     sents, trace = [], []
     all_pieces = pieces(words)
-    domain = {_norm_tok(w) for s in slides_here for w in (s.title + " " + s.text).split()} | {_norm_tok(x) for x in slide_terms}
+    domain = lecture_vocabulary(slides_here, slide_terms)
     for pi, pc in enumerate(all_pieces):
         raw = " ".join(f"⟨{w.text}⟩" if w.i in flagged else w.text for w in pc)
         prev_raw = " ".join(w.text for w in all_pieces[pi - 1]) if pi > 0 else "(start of the excerpt)"
@@ -333,41 +449,10 @@ def explain_v2(words: list[Word], slides_here, listener, slide_terms: set[str], 
             data = json.loads(resp["message"]["content"])
         except json.JSONDecodeError:
             data = {"text": "", "decisions": [], "notes": ["(model output could not be read)"]}
-        text = data.get("text", "") or ""
         raw_plain = " ".join(w.text for w in pc)
-        decided_words = set()
-        for dcs in data.get("decisions", []):
-            h, dd = (dcs.get("heard") or "").strip(), (dcs.get("decided") or "").strip()
-            same = re.sub(r"[^a-z0-9]", "", h.lower()) == re.sub(r"[^a-z0-9]", "", dd.lower())
-            if not h or not dd or same or h.lower() not in raw_plain.lower():
-                continue  # nothing was decided (case/hyphen only) or the "heard" text is not in the transcript
-            pat = r"(?<![A-Za-z0-9])" + re.escape(dd) + r"(?![A-Za-z0-9])"
-            if re.search(pat, text):
-                text = re.sub(pat, "{" + dd + "|원문: " + h + "}", text, count=1)
-                decided_words |= set(re.findall(r"[a-z0-9]+", dd.lower()))
-        # mark content not supported by the transcript or the re-listen; slides only help with spelling,
-        # so slide words count as support only when the transcript has a similar-sounding word
-        protected = re.split(r"(\{[^{}]*\})", text)
-        rendered, n_unsup = [], 0
-        for part in protected:
-            if part.startswith("{"):
-                rendered.append(part)
-            else:
-                m, k = mark_unsupported(part, raw_plain + " " + heard, decided_words)
-                rendered.append(m)
-                n_unsup += k
-        final = re.sub(r"\s+", " ", " ".join(x.strip() for x in rendered if x.strip())).strip()
-        final = final.replace("⟨", "").replace("⟩", "")  # input flags copied by the model are not part of the text
-        final, n_unlisted = mark_unlisted_changes(final, raw_plain, domain)
-        final, unfinished = mark_unfinished(final, raw_plain)
-        if not text.strip():
-            final = f"[불명확 {mmss(pc[0].start)}]"
-        for note in data.get("notes", []) or []:
-            if note.strip() and not _META.search(note):  # notes about the rewriting itself are not for the student
-                final += f" [보충: {note.strip()}]"
-        sents.append({"text": final, "start": round(pc[0].start, 1), "end": round(pc[-1].end, 1),
-                      "unsupported_runs": n_unsup, "unlisted_changes": n_unlisted, "unfinished_marked": unfinished,
-                      "decisions": data.get("decisions", [])})
+        piece = render_piece(data, raw_plain, heard, domain, pc[0].start)
+        piece.update({"start": round(pc[0].start, 1), "end": round(pc[-1].end, 1), "heard": heard})
+        sents.append(piece)
     return Explanation(words[0].start, words[-1].end, sents, trace, round(time.time() - t0, 1))
 
 
