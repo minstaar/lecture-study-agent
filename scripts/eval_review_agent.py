@@ -73,7 +73,7 @@ def main() -> None:
                 owner.append(w.i)
         g = gold_tokens(d / "gold" / f"{clip['id']}_verbatim.txt")
         o = jiwer.process_words(" ".join(t for t, _, _ in g), " ".join(htoks))
-        problems = []  # (word index lo, hi, is_context)
+        problems = []  # (word index lo, hi, is_context, gold token)
         for a in o.alignments[0]:
             for gi in range(a.ref_start_idx, a.ref_end_idx):
                 tok, ctx, raw = g[gi]
@@ -84,12 +84,12 @@ def main() -> None:
                     else:  # deletion: the neighbouring Whisper word
                         k = min(a.hyp_start_idx, len(owner) - 1)
                         lo = hi = owner[k]
-                    problems.append((lo, hi, ctx))
+                    problems.append((lo, hi, ctx, tok))
         # dedupe problems on the same word range
         problems = sorted(set(problems))
 
         def hit(lo, hi):
-            return any(plo - 1 <= hi and lo <= phi + 1 for plo, phi, _ in problems)
+            return any(plo - 1 <= hi and lo <= phi + 1 for plo, phi, _, _ in problems)
 
         # B1
         b1 = []
@@ -103,11 +103,14 @@ def main() -> None:
         da = [x for x in decisions if x["clip"] == clip["id"]]
         asks = [(x["span"]["first"], x["span"]["last"]) for x in da if x["action"] == "ask_human"]
         fixes = [x for x in da if x["applied"]]
-        for plo, phi, ctx in problems:
+        for plo, phi, ctx, tok in problems:
             tot["problems"] += 1
             tot["ctx"] += ctx
+            # covered = handed to a person, or fixed CORRECTLY (the fix now contains the gold word),
+            # as the protocol says; a wrong fix that touches the problem does not count
             a_cov = any(lo - 1 <= phi and plo <= hi + 1 for lo, hi in asks) or any(
-                x["span"]["first"] - 1 <= phi and plo <= x["span"]["last"] + 1 for x in fixes)
+                x["span"]["first"] - 1 <= phi and plo <= x["span"]["last"] + 1
+                and tok in normalize(x["replacement"]).split() for x in fixes)
             b_cov = any(lo - 1 <= phi and plo <= hi + 1 for lo, hi in b1)
             tot["A_cov"] += a_cov
             tot["B1_cov"] += b_cov
