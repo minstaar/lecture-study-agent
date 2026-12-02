@@ -30,6 +30,8 @@ def main() -> None:
     ap.add_argument("--slides", nargs="+", required=True)
     ap.add_argument("--windows", nargs="*", default=[])
     ap.add_argument("--q5", action="store_true")
+    ap.add_argument("--set", default="q5", help="clip set folder under --dir (q5, q5b, ...)")
+    ap.add_argument("--tag", default="", help="suffix for the output file")
     ap.add_argument("--no-think", action="store_true")
     args = ap.parse_args()
     d = Path(args.dir)
@@ -50,9 +52,9 @@ def main() -> None:
         return [by_num[n] for n in nums][:6]
 
     if args.q5:
-        clips = json.loads((d / "q5" / "clips.json").read_text(encoding="utf-8"))["clips"]
+        clips = json.loads((d / args.set / "clips.json").read_text(encoding="utf-8"))["clips"]
         windows = [(c["id"], c["start"], c["end"]) for c in clips]
-        out_path = d / "q5" / "explain.json"
+        out_path = d / args.set / f"explain{args.tag}.json"
     else:
         windows = [(f"dev_{w}", *map(float, w.split("-"))) for w in args.windows]
         out_path = d / "q5" / "dev_explain.json"

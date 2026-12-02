@@ -26,13 +26,22 @@ def main() -> None:
     ap.add_argument("--audio", required=True)
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--length", type=float, default=120.0)
+    ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--prefix", default="q5")
+    ap.add_argument("--avoid", nargs="*", default=[], help="extra busy windows like 600-720 (seconds)")
+    ap.add_argument("--avoid-clips", nargs="*", default=[], help="other clips.json files whose clips must be avoided")
     args = ap.parse_args()
     d = Path(args.dir)
     old = json.loads((d / "clips.json").read_text(encoding="utf-8"))
     segs = json.loads((d / "whisper_large-v3.json").read_text(encoding="utf-8"))["segments"]
     total = old["total_seconds"]
     busy = [(c["start"] - 30, c["end"] + 30) for c in old["clips"]]
-    rng = random.Random(SEED)
+    for w in args.avoid:
+        a, b = map(float, w.split("-"))
+        busy.append((a - 30, b + 30))
+    for f in args.avoid_clips:
+        busy += [(c["start"] - 30, c["end"] + 30) for c in json.loads(Path(f).read_text(encoding="utf-8"))["clips"]]
+    rng = random.Random(args.seed)
     clips = []
     width = total / args.n
     for k in range(args.n):
@@ -44,10 +53,10 @@ def main() -> None:
             start = s0["start"]
             end = next((s["end"] for s in segs if s["end"] >= start + args.length), segs[-1]["end"])
             if all(end < b0 or start > b1 for b0, b1 in busy):
-                clips.append({"id": f"q5_{k + 1}", "start": start, "end": end})
+                clips.append({"id": f"{args.prefix}_{k + 1}", "start": start, "end": end})
                 busy.append((start - 30, end + 30))
                 break
-    out = d / "q5"
+    out = d / args.prefix
     (out / "clips").mkdir(parents=True, exist_ok=True)
     audio = load_audio(args.audio)
     for c in clips:
@@ -58,7 +67,7 @@ def main() -> None:
             w.setsampwidth(2)
             w.setframerate(SAMPLE_RATE)
             w.writeframes(pcm.tobytes())
-    (out / "clips.json").write_text(json.dumps({"seed": SEED, "clips": clips}, indent=1), encoding="utf-8")
+    (out / "clips.json").write_text(json.dumps({"seed": args.seed, "clips": clips}, indent=1), encoding="utf-8")
     for c in clips:
         print(f"{c['id']}: {int(c['start'] // 60):02d}:{int(c['start'] % 60):02d}-{int(c['end'] // 60):02d}:{int(c['end'] % 60):02d}")
 
