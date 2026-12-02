@@ -51,11 +51,28 @@ class Segment:
 _MODELS: dict = {}
 
 
+def device() -> tuple[str, str]:
+    """(device, compute type): an NVIDIA GPU if CTranslate2 sees one, otherwise the CPU with int8 weights.
+    Override with LSA_DEVICE=cpu or LSA_DEVICE=cuda."""
+    forced = os.environ.get("LSA_DEVICE", "").lower()
+    if forced in ("cpu", "cuda"):
+        return (forced, "float16" if forced == "cuda" else "int8")
+    try:
+        import ctranslate2
+
+        if ctranslate2.get_cuda_device_count() > 0:
+            return ("cuda", "float16")
+    except Exception:
+        pass
+    return ("cpu", "int8")
+
+
 def get_model(name: str):
     from faster_whisper import WhisperModel
 
     if name not in _MODELS:
-        _MODELS[name] = WhisperModel(name, device="cuda", compute_type="float16")
+        dev, ctype = device()
+        _MODELS[name] = WhisperModel(name, device=dev, compute_type=ctype)
     return _MODELS[name]
 
 

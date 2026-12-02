@@ -17,7 +17,7 @@ from pathlib import Path
 from lsa.align import align, make_chunks
 from lsa.review_agent import words_from_segments
 from lsa.slides import load_slides
-from lsa.trail import check_sentence, render
+from lsa.trail import render
 
 LOW_CONF = 0.5
 
@@ -120,7 +120,9 @@ class Lecture:
         from lsa.review_agent import Listener
 
         if self._listener is None:
-            self._listener = Listener(load_audio(self.meta["audio"]))
+            # re-listen with the same Whisper model that made the transcript (prepare --model)
+            model = json.loads((self.wd / "transcript.json").read_text(encoding="utf-8")).get("model", "large-v3")
+            self._listener = Listener(load_audio(self.meta["audio"]), model=model)
         text, conf = self._listener.listen(start, end)  # pads ±3 s, no hints (hints made Whisper invent text)
         rec = {"start": round(start, 1), "end": round(end, 1), "text": text, "confidence": conf}
         self.heard.append(rec)
@@ -128,26 +130,29 @@ class Lecture:
 
     # --- writing -----------------------------------------------------------------------------------
     def save_explanation(self, sid: int, sentences: list[dict], decisions: list[dict], notes: list[str]) -> dict:
-        """Store an explanation for a section and return its trail. Each sentence: {text, start, end} (seconds)."""
+        """Store an explanation for a section and return its trail. Each sentence: {text, start, end} (seconds).
+        Checks run on the whole section (lsa.trail.check_section); sentence times are for navigation only."""
+        from lsa.trail import check_section
+
         sec = next(x for x in self.meta["sections"] if x["id"] == sid)
+        raw = " ".join(w.text for w in self._words(sec["start"], sec["end"]))
+        heard = " ".join(h["text"] for h in self.heard if h["end"] + 3 >= sec["start"] and h["start"] - 3 <= sec["end"])
+        texts = [s["text"] for s in sentences]
+        tr = check_section(texts, raw, heard, decisions)
         checked, warnings = [], []
-        for i, s in enumerate(sentences, 1):
-            a, b = float(s.get("start", sec["start"])), float(s.get("end", sec["end"]))
-            raw = " ".join(w.text for w in self._words(a - 0.05, b + 0.05))
-            heard = " ".join(h["text"] for h in self.heard if h["end"] + 3 >= a and h["start"] - 3 <= b)
-            mine = [d for d in decisions if d.get("decided") and d["decided"] in s["text"]]
-            trail = check_sentence(s["text"], raw, heard, mine)
-            checked.append({"text": s["text"], "start": a, "end": b, "raw": raw, "trail": trail,
-                            "markdown": render(s["text"], trail)})
-            if trail["unsupported"]:
-                warnings.append(f"sentence {i}: not in the transcript or re-listen: {', '.join(trail['unsupported'])} "
+        for i, (s, st) in enumerate(zip(sentences, tr["sentences"]), 1):
+            trail = {**st, "decisions": tr["decisions"]}
+            checked.append({"text": s["text"], "start": float(s.get("start", sec["start"])),
+                            "end": float(s.get("end", sec["end"])), "trail": st, "markdown": render(s["text"], trail)})
+            if st["unsupported"]:
+                warnings.append(f"sentence {i}: not in this section's transcript or re-listens: {', '.join(st['unsupported'])} "
                                 "(move to notes as an addition, declare as a decision, or remove)")
-            if trail["completes_cut_sentence"]:
-                warnings.append(f"sentence {i}: the transcript stops mid-sentence here, but the sentence is finished; end it with …")
-            for r in trail["rejected_decisions"]:
-                warnings.append(f"sentence {i}: decision {r.get('heard')!r} -> {r.get('decided')!r} rejected: {r['why']}")
+            if st["completes_cut_sentence"]:
+                warnings.append(f"sentence {i}: the section's transcript stops mid-sentence, but your last sentence is finished; end it with …")
+        for r in tr["rejected_decisions"]:
+            warnings.append(f"decision {r.get('heard')!r} -> {r.get('decided')!r} rejected: {r['why']}")
         self.explanations[str(sid)] = {"section": sid, "sentences": checked, "decisions": decisions, "notes": notes,
-                                       "saved_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+                                       "changes": tr["changes"], "saved_at": time.strftime("%Y-%m-%d %H:%M:%S")}
         (self.wd / "explanations.json").write_text(json.dumps(self.explanations, ensure_ascii=False, indent=1), encoding="utf-8")
         return {"section": sid, "warnings": warnings,
                 "markdown": " ".join(c["markdown"] for c in checked) + "".join(f" [보충: {n}]" for n in notes if n.strip())}

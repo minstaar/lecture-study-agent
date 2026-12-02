@@ -25,3 +25,25 @@ def test_decisions_need_their_heard_text_in_the_transcript():
     assert len(tr["rejected_decisions"]) == 1
     md = render("the decoder G of theta", tr, ["θ is the decoder's parameters"])
     assert "{theta|원문: data}" in md and "[보충: θ is the decoder's parameters]" in md
+
+
+def test_numbers_split_and_spoken_number_words_support_digits():
+    assert unsupported_words("a 100×100 image with 0 mean", "a hundred by hundred image with zero mean") == []
+    assert unsupported_words("trained on 1000000 images", "trained on many images") == ["1000000"]
+
+
+def test_section_level_checks():
+    from lsa.trail import check_section
+    raw = "the decoder G data maps z to x and the encoder Q P maps x to z and so"
+    tr = check_section(["The decoder G_theta maps z to x.", "The theta here is the decoder's parameter.",
+                        "The encoder Q_phi maps x to z, and so"], raw,
+                       decisions=[{"heard": "data", "decided": "theta"}, {"heard": "P", "decided": "phi"}])
+    assert tr["rejected_decisions"] == []  # "theta" in sentence 2 does not need "data" in sentence 2's own time range
+    assert not any(s["completes_cut_sentence"] for s in tr["sentences"][:-1])  # only the last sentence is checked
+    assert not tr["sentences"][-1]["completes_cut_sentence"]  # ends like the transcript
+
+
+def test_heard_must_be_whole_words():
+    from lsa.trail import heard_in
+    assert heard_in("Q P", "the encoder Q P maps x")
+    assert not heard_in("P", "the decoder maps x to a sample")  # the letter p inside words does not count

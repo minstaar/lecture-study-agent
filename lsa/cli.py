@@ -20,13 +20,18 @@ def main() -> None:
     p.add_argument("--audio", required=True)
     p.add_argument("--slides", nargs="+", required=True)
     p.add_argument("--workdir", required=True)
-    p.add_argument("--model", default="large-v3")
+    p.add_argument("--model", default="large-v3",
+                   help="Whisper model. Without an NVIDIA GPU the CPU is used (int8); large-v3-turbo is much faster there")
     s = sub.add_parser("sections")
     s.add_argument("--workdir", required=True)
     e = sub.add_parser("export")
     e.add_argument("--workdir", required=True)
     args = ap.parse_args()
     if args.cmd == "prepare":
+        from lsa.stt import device
+
+        dev, ctype = device()
+        print(f"Whisper {args.model} on {dev} ({ctype})" + (" - this can take a long time; try --model large-v3-turbo" if dev == "cpu" else ""))
         meta = prepare(args.audio, args.slides, args.workdir, args.model)
         print(f"prepared: {meta['duration'] / 60:.1f} min, {len(meta['sections'])} sections -> {args.workdir}")
     elif args.cmd == "sections":
