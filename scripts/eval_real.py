@@ -142,6 +142,16 @@ def main() -> None:
             lines.append(f"| {label}: {a} → {b} | {bb} | {cc} | {p:.3g} | [{ci_r[0]:+.1%}, {ci_r[1]:+.1%}] | [{ci_o[0]:+.0f}, {ci_o[1]:+.0f}] |")
     lines += ["", "Q1만 주 검정이고, 나머지는 다중 비교 보정 없는 탐색적 결과다. 한 강의·한 강의자 녹음에서의 결과다."]
 
+    if "clova" in table:
+        lines += ["", "## 교정이 고친 오류와 새로 만든 오류 (클로바노트 원본 대비)", "",
+                  "| 교정 조건 | 고친 용어 (원본 틀림 → 맞음) | 망가뜨린 용어 (원본 맞음 → 틀림) | 말하지 않은 용어 삽입 증가 |",
+                  "|---|---|---|---|"]
+        base_extra = sum(r.extra for r in table["clova"])
+        for cond in ["clova+noslide", "clova+aligned", "clova+agent"]:
+            if cond in table:
+                broke, fixed, _ = mcnemar(found["clova"], found[cond])
+                lines.append(f"| {cond} | {fixed} | {broke} | {sum(r.extra for r in table[cond]) - base_extra:+d} |")
+
     # Secondary: whole-text scoring against the verbatim gold (where it exists).
     verb = {cid: d / "gold" / f"{cid}_verbatim.txt" for cid in clip_ids}
     have = [cid for cid in clip_ids if verb[cid].exists()]
