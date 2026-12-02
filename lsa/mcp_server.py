@@ -1,0 +1,109 @@
+"""MCP server: the lecture-study tools an AI agent (Claude Code, Claude Desktop, ...) can call.
+
+The agent does the judging (what to re-listen to, which term was meant, how to explain); this server
+does the work that must stay reliable: transcription and re-listening run locally on the GPU, the raw
+transcript is never changed, and every saved explanation is checked against the transcript (lsa.trail).
+
+Run (stdio):  python -m lsa.mcp_server
+Prepare a lecture first:  python -m lsa.cli prepare --audio REC.m4a --slides A.pdf B.pdf --workdir DIR
+"""
+
+from __future__ import annotations
+
+import os
+
+from mcp.server.mcpserver import MCPServer
+
+from lsa.lecture import Lecture
+
+INSTRUCTIONS = """Tools for studying a recorded university lecture slide by slide.
+
+Workflow: open_lecture -> list_sections -> for a section: get_section, then write an explanation and
+save_explanation. Rules (from measured failures of earlier versions):
+- The transcript is a phone recording run through speech recognition. Words in ⟨ ⟩ were recognised with
+  low confidence. Math symbols are often misheard ("theta" as "data", "phi" as "P").
+- For flagged words that matter for the meaning, call listen_again on that time range before deciding.
+  Listening again never uses hints: hints made the recogniser invent text.
+- Write what the lecturer explained, in clear sentences. Do not summarise away steps.
+- When you decide a term or symbol from context, list it in `decisions` with the exact transcript words in `heard`.
+- Anything the lecturer did not say goes in `notes` (shown as [보충]). Never put it in a sentence.
+- If the transcript stops mid-sentence, end your sentence with "…". Do not finish it.
+- save_explanation returns warnings (words with no source, finished cut sentences, rejected decisions).
+  Fix them and save again. If you still cannot tell what was said, tell the user the time so they can listen."""
+
+server = MCPServer("lecture-study", instructions=INSTRUCTIONS)
+_state: dict = {}
+
+
+def _lecture() -> Lecture:
+    if "lecture" not in _state:
+        wd = os.environ.get("LSA_WORKDIR")
+        if not wd:
+            raise RuntimeError("No lecture open. Call open_lecture(workdir) first.")
+        _state["lecture"] = Lecture(wd)
+    return _state["lecture"]
+
+
+@server.tool()
+def open_lecture(workdir: str) -> dict:
+    """Open a lecture prepared with `python -m lsa.cli prepare` (transcript + slide alignment)."""
+    _state["lecture"] = Lecture(workdir)
+    lec = _state["lecture"]
+    return {"audio": lec.meta["audio"], "duration_min": round(lec.meta["duration"] / 60, 1),
+            "slides": len(lec.deck), "sections": len(lec.meta["sections"]),
+            "explained_sections": len(lec.explanations)}
+
+
+@server.tool()
+def list_sections() -> list[dict]:
+    """Sections of the lecture in time order, each aligned to one slide, with how many words were recognised
+    with low confidence and whether an explanation is already saved."""
+    return _lecture().sections()
+
+
+@server.tool()
+def get_section(section_id: int) -> dict:
+    """The raw transcript of one section (time marks as [mm:ss|seconds], low-confidence words in ⟨ ⟩) and the
+    text of its slide. The transcript is never changed."""
+    return _lecture().section(section_id)
+
+
+@server.tool()
+def listen_again(start: float, end: float) -> dict:
+    """Re-transcribe the original recording between start and end (seconds), a few seconds wider, without
+    hints. Use it for low-confidence words that matter. Takes a few seconds (first call loads the model)."""
+    return _lecture().listen_again(start, end)
+
+
+@server.tool()
+def search_slides(query: str) -> list[dict]:
+    """Find slides that mention a term (for spelling and notation). Slides help decide spelling; only the
+    recording tells what was said."""
+    return _lecture().search_slides(query)
+
+
+@server.tool()
+def save_explanation(section_id: int, sentences: list[dict], decisions: list[dict] | None = None,
+                     notes: list[str] | None = None) -> dict:
+    """Save the explanation of a section and get its trail back.
+
+    sentences: [{"text": str, "start": seconds, "end": seconds}] covering the section in order.
+    decisions: [{"heard": exact transcript words, "decided": what you wrote instead, "reason": str}].
+    notes: additions the lecturer did not say (shown as [보충]).
+    Returns warnings to fix (words with no source, finished cut sentences, rejected decisions) and the
+    rendered markdown."""
+    return _lecture().save_explanation(section_id, sentences, decisions or [], notes or [])
+
+
+@server.tool()
+def export_notes() -> dict:
+    """Write the study notes (explanations with their trail, and the untouched transcript) to study_notes.md."""
+    return {"path": str(_lecture().export())}
+
+
+def main() -> None:
+    server.run("stdio")
+
+
+if __name__ == "__main__":
+    main()

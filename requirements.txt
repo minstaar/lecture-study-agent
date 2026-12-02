@@ -11,3 +11,4 @@ pytest>=8.0
 # CUDA 12 runtime for faster-whisper (CTranslate2) on Windows; lsa/stt.py loads these DLLs.
 nvidia-cublas-cu12; sys_platform == "win32"
 nvidia-cudnn-cu12>=9,<10; sys_platform == "win32"
+mcp>=2.3

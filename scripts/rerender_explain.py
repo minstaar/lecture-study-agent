@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from lsa.align import align, make_chunks
-from lsa.explain import lecture_vocabulary, render_piece
+from lsa.explain import render_piece
 from lsa.slides import load_slides
 from lsa.terms import hotword_list
 
@@ -38,7 +38,7 @@ def main() -> None:
     for cid, r in res.items():
         ks = sorted({x.slide for x in alignment if x.chunk.end > r["start"] and x.chunk.start < r["end"]})
         here = [by_num[n] for n in sorted({n for k in ks for n in (k - 1, k, k + 1) if n in by_num})][:6]
-        domain = lecture_vocabulary(here, terms)
+        domain = None
         heard_by_start = {round(t["start"], 1): t.get("heard", "") for t in r["agent"]["trace"] if t["step"] == "listen_again"}
         new = []
         for s in r["agent"]["sentences"]:

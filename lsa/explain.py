@@ -220,206 +220,17 @@ def mark_unsupported(text: str, support: str, extra_ok: set[str] = frozenset()) 
     return " ".join(out), n
 
 
-_META = re.compile(r"transcript|corrected|misheard|placeholder|assum|resolved|preserv|the lecturer('s)? (exact|original)|⟨", re.I)
+def render_piece(data: dict, raw_plain: str, heard: str, domain: set[str] | None, start: float) -> dict:
+    """Turn the model's output for one piece into the study text with its trail, using the general rules in
+    lsa.trail only. (The word lists and special cases that were here, tuned on the evaluation clips, were
+    removed; see docs/decisions.md D6. `domain` is ignored and kept for call compatibility.)"""
+    from lsa.trail import check_sentence, render
 
-
-
-_GREEK = {"alpha", "beta", "gamma", "delta", "epsilon", "theta", "lambda", "mu", "sigma", "phi", "psi", "pi", "nabla",
-          "μ", "σ", "θ", "φ", "ψ", "π", "λ", "∇"}
-
-# general math / machine-learning words a symbol is often read as ("0 V" -> "0 mean"), added to the slide vocabulary
-_MATH_TERMS = {"mean", "variance", "covariance", "loss", "gradient", "probability", "density", "distribution", "likelihood",
-               "prior", "posterior", "parameter", "parameters", "expectation", "entropy", "divergence", "integral",
-               "derivative", "log", "sum", "product", "noise", "sample", "samples", "latent", "encoder", "decoder"}
-
-_PROTECTED = re.compile(r"(\{[^{}]*\}|⟪[^⟪⟫]*⟫|\[보충:[^\]]*\]|\[불명확[^\]]*\])")
-
-
-def _norm_tok(w: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", w.lower())
-
-
-def mark_unlisted_changes(text: str, raw: str, domain: set[str] = frozenset()) -> tuple[str, int]:
-    """Mark words the model changed without listing them as a decision.
-
-    Seen on the Q5 clips: "U" became "mu" and "both" became "loss" with no mark. A changed span is marked
-    {new|원문: old} when it is short and touches a symbol or a word from the lecture's own vocabulary (the slides),
-    so ordinary rewording ("allows", "determine") is left alone. Word frequency could not tell "loss" from "allows".
-    """
-    import difflib
-
-    from lsa.slides import _zipf
-
-    parts = _PROTECTED.split(text)
-    # collect unprotected tokens with their location
-    toks, where = [], []
-    for pi, part in enumerate(parts):
-        if _PROTECTED.fullmatch(part or ""):
-            continue
-        for ti, tok in enumerate(part.split()):
-            toks.append(tok)
-            where.append((pi, ti))
-    out_norm = [_norm_tok(x) for x in toks]
-    raw_words = raw.split()
-    raw_norm = [_norm_tok(x) for x in raw_words]
-    sm = difflib.SequenceMatcher(a=raw_norm, b=out_norm, autojunk=False)
-    marks = {}  # (part, token) of first token -> (n tokens, original text)
-    for op, a0, a1, b0, b1 in sm.get_opcodes():
-        if op != "replace" or not (1 <= a1 - a0 <= 2) or not (1 <= b1 - b0 <= 2):
-            continue
-        old_w, new_w = raw_norm[a0:a1], out_norm[b0:b1]
-        if not any(new_w):
-            continue
-        # a symbol change: a single-letter symbol on the transcript side becoming another letter, a Greek
-        # letter name, or a lecture term ("C" -> "Z", "U" -> "mu", "V" -> "mean"). The English words "a" and "I"
-        # are not symbols: treating them as symbols produced marks like {a|원문: the}.
-        def _sym(x: str) -> bool:
-            return len(x) == 1 and x.isalpha() and x not in ("a", "i")
-        old_sym = any(_sym(x) for x in old_w)
-        new_symbolic = any(_sym(x) or x in _GREEK or (x in domain) for x in new_w)
-        symbolish = old_sym and new_symbolic
-        # a symbol swap (C -> Z) is a change even if the new symbol appears elsewhere in the piece
-        # (seen on fresh clips: "the C" became "the Z" unmarked because Z occurs earlier in the piece)
-        if not symbolish and set(new_w) <= set(raw_norm):
-            continue
-        if [_stem(x) for x in old_w] == [_stem(x) for x in new_w]:
-            continue  # singular/plural only ({model|원문: models})
-        technical = any(x and x in domain for x in new_w)
-        if symbolish or technical:
-            label = " ".join(raw_words[a0:a1])
-            # paraphrasing can pair the new word with an unrelated raw word ({maximum|원문: evaluation});
-            # prefer the closest-spelled raw word within a few words when it is clearly closer
-            if len(new_w) == 1 and not symbolish:
-                from rapidfuzz import fuzz
-
-                lo, hi = max(a0 - 5, 0), min(a1 + 5, len(raw_norm))
-                best = max(range(lo, hi), key=lambda k: fuzz.ratio(raw_norm[k], new_w[0]))
-                if fuzz.ratio(raw_norm[best], new_w[0]) >= 60 > fuzz.ratio(" ".join(old_w), new_w[0]):
-                    label = raw_words[best]
-                    if _stem(raw_norm[best]) == _stem(new_w[0]):
-                        continue  # the closest raw word is the same word (plural/singular): reworded, not changed
-            marks[where[b0]] = (b1 - b0, label)
-    if not marks:
-        return text, 0
-    new_parts = list(parts)
-    for pi, part in enumerate(parts):
-        if _PROTECTED.fullmatch(part or ""):
-            continue
-        ws = part.split()
-        res, ti = [], 0
-        while ti < len(ws):
-            if (pi, ti) in marks:
-                n, old = marks[(pi, ti)]
-                span = " ".join(ws[ti:ti + n])
-                tail = re.search(r"[.,;:?!…]+$", span)
-                core = span[:tail.start()] if tail else span
-                res.append("{" + core + "|원문: " + old.strip(".,;:?!") + "}" + (tail.group(0) if tail else ""))
-                ti += n
-            else:
-                res.append(ws[ti])
-                ti += 1
-        new_parts[pi] = " ".join(res)
-    return re.sub(r"\s+", " ", " ".join(x.strip() for x in new_parts if x and x.strip())).strip(), len(marks)
-
-
-def mark_unfinished(text: str, raw: str) -> tuple[str, bool]:
-    """If the transcript piece stops mid-sentence but the text ends with a full stop, the model finished the
-    sentence on its own (seen on the Q5 clips: "...so it only captures" became "...the essential structure,
-    loss can be zero."). Mark that last sentence as unsupported."""
-    if re.search(r"[.?!]\s*$", raw.strip()) or not text.strip():
-        return text, False
-    body = re.sub(r"(\s*\[보충:[^\]]*\])+\s*$", "", text)
-    notes = text[len(body):]
-    if body.rstrip().endswith("…"):
-        return text, False
-    m = re.search(r"(.*[.?!…]\s+)?(.+)$", body.strip(), re.S)
-    head, last = (m.group(1) or ""), m.group(2)
-    if "⟪" in last and last.strip().startswith("⟪"):
-        return text, False
-    # the last sentence only repeats how the transcript ends: nothing was completed
-    last_toks = [_norm_tok(x) for x in last.split() if _norm_tok(x)]
-    raw_toks = [_norm_tok(x) for x in raw.split() if _norm_tok(x)]
-    k = min(4, len(last_toks))
-    if k and last_toks[-k:] == raw_toks[-k:]:
-        return text, False
-    return (head + "⟪" + last.strip() + "⟫" + notes).strip(), True
-
-
-def lecture_vocabulary(slides, slide_terms) -> set[str]:
-    """Words of the lecture's own vocabulary, without everyday function words ("of", "with", "the"),
-    which produced marks like {of|원문: data and}. Kept: "loss" (zipf 5.07), "mean"."""
-    from lsa.slides import _zipf
-
-    words = {_norm_tok(w) for s in slides for w in (s.title + " " + s.text).split()} | {_norm_tok(x) for x in slide_terms}
-    return {w for w in words if w and len(w) > 1 and _zipf(w) < 6.0} | _MATH_TERMS
-
-
-def render_decisions(text: str, decisions: list[dict], raw_plain: str) -> tuple[str, set[str]]:
-    """Render the model's context decisions as {decided|원문: heard}, outside existing marks only."""
-    from rapidfuzz import fuzz
-
-    decided_words: set[str] = set()
-    # the model sometimes lists several "heard" words for one decision ({V -> variance}, {variation -> variance}):
-    # keep the one spelled most like the decision
-    best: dict[str, dict] = {}
-    for dcs in decisions or []:
-        h = (dcs.get("heard") or "").replace("⟨", "").replace("⟩", "").strip()
-        dd = (dcs.get("decided") or "").strip()
-        if not h or not dd:
-            continue
-        k = dd.lower()
-        if k not in best or fuzz.ratio(h.lower(), k) > fuzz.ratio(best[k]["heard"].lower(), k):
-            best[k] = {"heard": h, "decided": dd}
-    for dcs in best.values():
-        h, dd = dcs["heard"], dcs["decided"]
-        same = re.sub(r"[^a-z0-9]", "", h.lower()) == re.sub(r"[^a-z0-9]", "", dd.lower())
-        if same or h.lower() not in raw_plain.lower():
-            continue  # nothing was decided (case/hyphen only) or the "heard" text is not in the transcript
-        d_toks = [_norm_tok(x) for x in dd.split() if _norm_tok(x)]
-        h_toks = [_norm_tok(x) for x in h.split() if _norm_tok(x)]
-        if [_stem(x) for x in d_toks] == [_stem(x) for x in h_toks]:
-            continue  # singular/plural only ({model|원문: models})
-        # Not filtered: decisions whose words already occur in the transcript. {maximum|원문: evaluation} (a dropped
-        # filler) and {sample variance|원문: b in n} (a dropped "mean") look the same to code; dropping the filter
-        # keeps a harmless extra mark in the first case so the second, a real error, stays visible.
-        pat = r"(?<![A-Za-z0-9])" + re.escape(dd) + r"(?![A-Za-z0-9])"
-        # only outside existing marks: a second decision used to land inside the first one's braces
-        segs = re.split(r"(\{[^{}]*\})", text)
-        for si, seg in enumerate(segs):
-            if not seg.startswith("{") and re.search(pat, seg):
-                segs[si] = re.sub(pat, "{" + dd + "|원문: " + h + "}", seg, count=1)
-                decided_words |= set(re.findall(r"[a-z0-9]+", dd.lower()))
-                break
-        text = "".join(segs)
-    return text, decided_words
-
-
-def render_piece(data: dict, raw_plain: str, heard: str, domain: set[str], start: float) -> dict:
-    """Turn the model's output for one piece into the study text with its trail. Pure code, so saved model
-    outputs can be re-rendered when the marking rules change."""
     text = data.get("text", "") or ""
-    text, decided_words = render_decisions(text, data.get("decisions", []), raw_plain)
-    # mark content found in neither the transcript nor the re-listen
-    rendered, n_unsup = [], 0
-    for part in re.split(r"(\{[^{}]*\})", text):
-        if part.startswith("{"):
-            rendered.append(part)
-        else:
-            m, k = mark_unsupported(part, raw_plain + " " + heard, decided_words)
-            rendered.append(m)
-            n_unsup += k
-    final = re.sub(r"\s+", " ", " ".join(x.strip() for x in rendered if x.strip())).strip()
-    final = final.replace("⟨", "").replace("⟩", "")  # input flags copied by the model are not part of the text
-    final, n_unlisted = mark_unlisted_changes(final, raw_plain, domain)
-    final, unfinished = mark_unfinished(final, raw_plain)
-    if not text.strip():
-        final = f"[불명확 {mmss(start)}]"
-    for note in data.get("notes", []) or []:
-        if note.strip() and not _META.search(note):  # notes about the rewriting itself are not for the student
-            final += f" [보충: {note.strip()}]"
-    return {"text": final, "unsupported_runs": n_unsup, "unlisted_changes": n_unlisted, "unfinished_marked": unfinished,
-            "model_text": data.get("text", ""), "raw": raw_plain, "notes": data.get("notes", []),
-            "decisions": data.get("decisions", [])}
+    trail = check_sentence(text, raw_plain, heard, data.get("decisions", []))
+    final = render(text, trail, data.get("notes", [])) if text.strip() else f"[불명확 {mmss(start)}]"
+    return {"text": final, "trail": trail, "model_text": text, "raw": raw_plain,
+            "notes": data.get("notes", []), "decisions": data.get("decisions", [])}
 
 
 def explain_v2(words: list[Word], slides_here, listener, slide_terms: set[str], think: bool = True) -> Explanation:
@@ -428,7 +239,7 @@ def explain_v2(words: list[Word], slides_here, listener, slide_terms: set[str], 
     flagged = {words[k].i for s in spans for k in range(s.first, s.last + 1)}
     sents, trace = [], []
     all_pieces = pieces(words)
-    domain = lecture_vocabulary(slides_here, slide_terms)
+    domain = None
     for pi, pc in enumerate(all_pieces):
         raw = " ".join(f"⟨{w.text}⟩" if w.i in flagged else w.text for w in pc)
         prev_raw = " ".join(w.text for w in all_pieces[pi - 1]) if pi > 0 else "(start of the excerpt)"
