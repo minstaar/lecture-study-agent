@@ -152,7 +152,14 @@ def main() -> None:
         from lsa.terms import eval_vocabulary
 
         vocab = eval_vocabulary(slides) | {w for g in golds.values() for t in g for w in normalize(t).split()}
-        refs = {cid: _re.sub(r"\[\?\]", " ", verb[cid].read_text(encoding="utf-8")) for cid in have}
+        def _ref(path: Path) -> str:
+            body = "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#"))
+            left = body.count("____")
+            if left:
+                print(f"warning: {path.name} still has {left} unfilled blanks; they are left out of scoring")
+            return _re.sub(r"\[\?\]|____", " ", body)
+
+        refs = {cid: _ref(verb[cid]) for cid in have}
         lines += ["", f"## 보조 지표: 문장 전체 채점 (받아 적은 정답이 있는 클립 {len(have)}개)", "",
                   "`[?]`(안 들린 곳)은 정답에서 빼고 채점한다. 교정이 용어 아닌 단어를 망가뜨리지 않았는지 확인하는 용도다.", "",
                   "| 조건 | WER | 용어 아닌 단어의 WER | 대체/삭제/삽입 |", "|---|---|---|---|"]
