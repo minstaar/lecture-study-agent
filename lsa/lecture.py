@@ -175,6 +175,34 @@ class Lecture:
         return {"section": sid, "warnings": warnings,
                 "markdown": " ".join(c["markdown"] for c in checked) + "".join(f" [보충: {n}]" for n in notes if n.strip())}
 
+    def set_section_slide(self, sid: int, slide: int, reason: str, from_time: float | None = None) -> dict:
+        """Correct the slide of a section (the automatic alignment can be wrong, especially across languages).
+        With from_time inside the section, the section is split there and only the later part gets the slide.
+        Every change is kept in lecture.json["slide_changes"] with the original slide and the reason."""
+        if slide not in self.by_num:
+            raise ValueError(f"no slide {slide} (deck has {len(self.deck)})")
+        if not reason.strip():
+            raise ValueError("give the reason (what in the transcript matches the slide)")
+        secs = self.meta["sections"]
+        sec = next(x for x in secs if x["id"] == sid)
+        target = sec
+        if from_time is not None and sec["start"] < from_time < sec["end"]:
+            target = {"id": max(x["id"] for x in secs) + 1, "slide": sec["slide"], "start": float(from_time),
+                      "end": sec["end"], "title": sec["title"]}
+            sec["end"] = float(from_time)
+            secs.append(target)
+            secs.sort(key=lambda x: x["start"])
+        change = {"section": target["id"], "from": target["slide"], "to": slide, "reason": reason.strip(),
+                  "split_from": sid if target is not sec else None, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        target["slide"], target["title"] = slide, self.by_num[slide].title[:80]
+        target["slide_set_by"] = "agent"
+        self.meta.setdefault("slide_changes", []).append(change)
+        (self.wd / "lecture.json").write_text(json.dumps(self.meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        out = {"section": self.section(target["id"]), "change": change}
+        if str(sid) in self.explanations and target is not sec:
+            out["warning"] = f"section {sid} has a saved explanation covering the old range; save it again"
+        return out
+
     def revise_sentence(self, sid: int, index: int, text: str, source: str | None = None) -> dict:
         """Replace one saved sentence (1-based index) and re-check the section."""
         ex = self.explanations[str(sid)]
@@ -191,7 +219,9 @@ class Lecture:
             ex = self.explanations.get(str(s["id"]))
             if not ex:
                 continue
-            lines += [f"## [{mmss(s['start'])}–{mmss(s['end'])}] 슬라이드 {s['slide']}: {s['title']}", ""]
+            fixed = [c for c in self.meta.get("slide_changes", []) if c["section"] == s["id"]]
+            note = f" (슬라이드 정렬 수정: 원래 {fixed[0]['from']}, 이유: {fixed[-1]['reason']})" if fixed else ""
+            lines += [f"## [{mmss(s['start'])}–{mmss(s['end'])}] 슬라이드 {s['slide']}: {s['title']}{note}", ""]
             for c in ex["sentences"]:
                 lines.append(f"- `{mmss(c['start'])}` {c['markdown']}")
             for n in ex["notes"]:

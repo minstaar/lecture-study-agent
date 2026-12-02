@@ -21,6 +21,9 @@ language (English, Korean, ...); write the explanation in the language the user 
 
 Workflow: open_lecture -> list_sections -> for a section: get_section, then write an explanation and
 save_explanation. Rules (from measured failures of earlier versions):
+- Sections were matched to slides automatically. If a section's transcript is clearly about another slide,
+  find it with search_slides and fix it with set_section_slide (split with from_time if the talk moves on
+  mid-section). Slides without text (images) cannot be matched automatically at all.
 - The transcript is a phone recording run through speech recognition. Words in ⟨ ⟩ were recognised with
   low confidence. Math symbols are often misheard ("theta" as "data", "phi" as "P"), and in a Korean lecture
   English terms are often written in Hangul.
@@ -99,6 +102,15 @@ def save_explanation(section_id: int, sentences: list[dict], decisions: list[dic
     Returns warnings to fix (words with no source, sources not found, finished cut sentences, rejected
     decisions) and the rendered markdown."""
     return _lecture().save_explanation(section_id, sentences, decisions or [], notes or [])
+
+
+@server.tool()
+def set_section_slide(section_id: int, slide: int, reason: str, from_time: float | None = None) -> dict:
+    """Correct which slide a section belongs to, when the transcript clearly talks about another slide (find it
+    with search_slides). The automatic alignment is often off in a lecture whose language differs from the
+    slides'. With from_time (seconds) inside the section, the section is split there and only the later part
+    moves. The original slide and your reason are recorded and shown in the notes."""
+    return _lecture().set_section_slide(section_id, slide, reason, from_time)
 
 
 @server.tool()

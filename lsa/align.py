@@ -2,7 +2,8 @@
 
 1. Retrieval: TF-IDF similarity between each ~20 s chunk of transcript and each slide
    (title counted twice). This is the "R" in the RAG step that feeds slide text to
-   the corrector.
+   the corrector. When the lecture and the slides are in different languages,
+   multilingual embeddings instead (lsa.embed).
 2. Path: lecturers mostly move forward through the deck, so a dynamic program picks
    one slide per chunk that maximises similarity minus a penalty for jumping. Going
    back is allowed but costly (lecturers sometimes return to a previous slide).
@@ -50,9 +51,37 @@ def make_chunks(segments: list, window: float = 20.0) -> list[Chunk]:
     return out
 
 
-def similarity(chunks: list[Chunk], slides: list[Slide], language: str | None = "en") -> np.ndarray:
-    from lsa.lang import vectorizer
+EMBED_SPREAD = 0.024  # mean per-chunk std of TF-IDF similarities over slides (OCW); see embedding_similarity
 
+
+def slides_language(slides: list[Slide]) -> str:
+    """"ko" if most letters on the slides are Hangul, else "en" (the only two distinguished here)."""
+    from lsa.lang import has_hangul
+
+    text = " ".join(s.text for s in slides)
+    hangul = sum(1 for ch in text if has_hangul(ch))
+    latin = sum(1 for ch in text if ch.isascii() and ch.isalpha())
+    return "ko" if hangul > latin else "en"
+
+
+def embedding_similarity(chunks: list[Chunk], slides: list[Slide]) -> np.ndarray:
+    """Multilingual embedding similarity, standardised per chunk and scaled to TF-IDF's typical spread, because
+    the path's skip/back costs were set on TF-IDF's scale. Chosen on the OCW lectures (scripts/eval_align_cross.py):
+    scales 0.01-0.024 all gave 74-75% there; the rule "match TF-IDF's spread" was fixed before the Korean test."""
+    from lsa.embed import encode
+
+    e = encode([c.text for c in chunks]) @ encode([f"{s.title}. {s.text}" for s in slides]).T
+    return EMBED_SPREAD * (e - e.mean(axis=1, keepdims=True)) / (e.std(axis=1, keepdims=True) + 1e-9)
+
+
+def similarity(chunks: list[Chunk], slides: list[Slide], language: str | None = "en") -> np.ndarray:
+    """Word TF-IDF when speech and slides are in the same language (OCW: 76.4%, better than embeddings' 74.3%);
+    multilingual embeddings when they differ (a Korean lecture on English slides shares almost no words with
+    them: 37.9% -> 49.2% on the 10/15 lecture, docs/results/align_cross.md)."""
+    from lsa.lang import is_korean, vectorizer
+
+    if language and is_korean(language) != is_korean(slides_language(slides)):
+        return embedding_similarity(chunks, slides)
     slide_docs = [f"{s.title} {s.title} {s.text}" for s in slides]
     vec = vectorizer(language)
     vec.fit(slide_docs + [c.text for c in chunks])
@@ -62,9 +91,12 @@ def similarity(chunks: list[Chunk], slides: list[Slide], language: str | None = 
 
 
 def align(chunks: list[Chunk], slides: list[Slide], skip_cost: float = 0.02,
-          back_cost: float = 0.25, stay_bonus: float = 0.0, language: str | None = "en") -> list[Alignment]:
-    """Best slide sequence under forward-mostly movement (Viterbi over slides)."""
-    sim = similarity(chunks, slides, language)
+          back_cost: float = 0.25, stay_bonus: float = 0.0, language: str | None = "en",
+          sim: np.ndarray | None = None) -> list[Alignment]:
+    """Best slide sequence under forward-mostly movement (Viterbi over slides). `sim` overrides the
+    chunk-by-slide similarity (used to compare similarity measures)."""
+    if sim is None:
+        sim = similarity(chunks, slides, language)
     n, m = sim.shape
     idx = np.arange(m)
     # transition cost from slide j (prev) to k (next)
