@@ -158,18 +158,19 @@ TOOLS = [
 class Listener:
     """Re-transcribe short audio windows with Whisper, primed with slide terms."""
 
-    def __init__(self, audio: np.ndarray, model: str = "large-v3"):
+    def __init__(self, audio: np.ndarray, model: str = "large-v3", language: str | None = "en"):
         from lsa.stt import get_model
 
         self.audio = audio
         self.model = get_model(model)
+        self.language = language
 
     def listen(self, start: float, end: float, prompt: str | None = None) -> tuple[str, float]:
         # No prompt by default: on short windows a slide-title prompt made Whisper repeat the
         # titles instead of transcribing ("Generative Models and Generative Models ..."), seen
         # on the development part of the lecture. Same failure as D1's deck-wide hints.
         a = self.audio[int(max(start - 3, 0) * SAMPLE_RATE):int((end + 3) * SAMPLE_RATE)]
-        segs, _ = self.model.transcribe(a, language="en", beam_size=5, word_timestamps=True,
+        segs, _ = self.model.transcribe(a, language=self.language, beam_size=5, word_timestamps=True,
                                         condition_on_previous_text=False,
                                         initial_prompt=prompt[:400] if prompt else None)
         segs = list(segs)

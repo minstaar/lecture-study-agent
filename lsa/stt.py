@@ -77,11 +77,13 @@ def get_model(name: str):
 
 
 def transcribe(audio: np.ndarray, model: str = "large-v3", hotwords: list[str] | None = None,
-               initial_prompt: str | None = None, offset: float = 0.0) -> list[Segment]:
+               initial_prompt: str | None = None, offset: float = 0.0, language: str | None = "en") -> list[Segment]:
+    """language: "en", "ko", ... or None to let Whisper detect it. Forcing the wrong language makes Whisper
+    translate instead of transcribe (D2: forcing "ko" on an English lecture produced Korean translations)."""
     m = get_model(model)
     segments, _ = m.transcribe(
         audio,
-        language="en",
+        language=language,
         beam_size=5,
         vad_filter=True,
         word_timestamps=True,

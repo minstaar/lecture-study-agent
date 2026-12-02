@@ -3,6 +3,7 @@ faster-whisper>=1.1
 jiwer>=3.0
 rapidfuzz>=3.0
 wordfreq>=3.0
+kiwipiepy>=0.20  # Korean morphemes (lsa/lang.py)
 anthropic>=0.40
 scikit-learn>=1.4
 numpy>=1.26

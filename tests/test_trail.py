@@ -47,3 +47,35 @@ def test_heard_must_be_whole_words():
     from lsa.trail import heard_in
     assert heard_in("Q P", "the encoder Q P maps x")
     assert not heard_in("P", "the decoder maps x to a sample")  # the letter p inside words does not count
+
+
+def test_source_quote_must_be_in_the_transcript():
+    from lsa.trail import source_found
+    raw = "[06:02|362.6s] ⟨POX.⟩ POX is density of the sample X. And if we have the POX,"
+    assert source_found("POX is the density of the sample X", raw)  # small differences are fine
+    assert not source_found("the model maximises the likelihood of the data", raw)
+    assert not source_found("X", raw)  # too short to say where it comes from
+
+
+def test_korean_nouns_are_checked_through_particles():
+    raw = "그래서 이 에이전트가 보상을 최대화하는 정책을 찾는 거죠"
+    assert unsupported_words("에이전트는 보상을 최대화하는 정책을 찾는다.", raw, language="ko") == []
+    assert unsupported_words("에이전트는 가치함수를 학습한다.", raw, language="ko") == ["가치", "함수", "학습"]
+    # an English lecture explained in Korean: Korean words are not compared with the English transcript
+    assert unsupported_words("에이전트는 정책을 찾는다.", "the agent finds a policy", language="en") == []
+
+
+def test_korean_decisions_and_marks():
+    from lsa.trail import check_section, heard_in
+    assert heard_in("큐러닝", "오늘은 큐러닝을 배웁니다")
+    tr = check_section(["오늘은 Q-learning을 배운다."], "오늘은 큐러닝을 배웁니다.",
+                       decisions=[{"heard": "큐러닝", "decided": "Q-learning"}], language="ko")
+    assert tr["rejected_decisions"] == [] and tr["sentences"][0]["unsupported"] == []
+    md = render("모델은 정책을 찾는다.", {"decisions": [], "unsupported": ["모델"], "completes_cut_sentence": False})
+    assert md.startswith("⟪모델⟫은")
+
+
+def test_decision_labels_drop_copied_marks():
+    from lsa.trail import check_section
+    tr = check_section(["mu and sigma"], "⟨U⟩ and ⟨Sigma,⟩ are shown", decisions=[{"heard": "⟨U⟩", "decided": "mu."}])
+    assert tr["decisions"][0]["heard"] == "U" and tr["decisions"][0]["decided"] == "mu"

@@ -9,12 +9,20 @@ not used here.
   unsupported  content words and numbers found in neither the transcript nor the re-listen
   decisions    terms the writer says it decided from context; kept only if what it "heard" is in the transcript
   completed    the transcript stops mid-sentence but the explanation finishes the sentence
+  source       each sentence quotes the stretch of transcript it explains; the quote must be found there.
+               This is the one check that works whatever the languages are (a Korean explanation of an
+               English lecture shares no words with it, so its content words cannot be compared)
+
+Languages: Latin words and numbers are checked against English word frequencies, as before. When the
+lecture is Korean, Korean nouns (kiwipiepy morphemes, so attached particles do not matter) are checked too.
 """
 
 from __future__ import annotations
 
 import difflib
 import re
+
+from lsa.lang import has_hangul, is_korean, ko_units
 
 
 def norm_tok(w: str) -> str:
@@ -59,7 +67,7 @@ def _support_set(text: str) -> set[str]:
     return out
 
 
-def unsupported_words(text: str, support: str, allowed: set[str] = frozenset()) -> list[str]:
+def unsupported_words(text: str, support: str, allowed: set[str] = frozenset(), language: str | None = None) -> list[str]:
     """Content words and numbers in the text that occur in neither the support text nor `allowed`.
     "Content word" = a number, or a word uncommon enough not to be grammar (word frequency < 5.0).
     Text is split into words and numbers first, so "100×100" is checked as 100 and 100, and a spoken
@@ -72,7 +80,31 @@ def unsupported_words(text: str, support: str, allowed: set[str] = frozenset()) 
         content = u.isdigit() or (len(u) > 2 and zipf_frequency(u, "en") < 5.0)
         if content and _stem(u) not in ok and u not in out:
             out.append(u)
+    if is_korean(language) and has_hangul(text):
+        # No Korean word-frequency list here (wordfreq needs MeCab for Korean), so every Korean noun of two or
+        # more syllables counts as content; one-syllable nouns (것, 수, 값) are mostly grammar or too short to judge.
+        ok_ko = set(ko_units(support + " " + " ".join(allowed)))
+        for u in ko_units(text):
+            if has_hangul(u) and len(u) >= 2 and u not in ok_ko and u not in out:
+                out.append(u)
     return out
+
+
+def _flat(s: str) -> str:
+    """Text without time marks, confidence marks, punctuation and spaces (Korean spacing varies)."""
+    s = re.sub(r"\[\d+:\d\d\|[\d.]+s\]", " ", s)
+    return re.sub(r"[^a-z0-9가-힣]", "", s.lower())
+
+
+def source_found(source: str, support: str, threshold: float = 85.0) -> bool:
+    """The quoted stretch occurs in the transcript or re-listens, allowing small differences (a quote retyped
+    with other punctuation or spacing, or a word off)."""
+    from rapidfuzz import fuzz
+
+    q, t = _flat(source), _flat(support)
+    if len(q) < 6:
+        return False  # too short to tell where it comes from
+    return q in t or fuzz.partial_ratio(q, t) >= threshold
 
 
 def completes_cut_sentence(text: str, raw: str) -> bool:
@@ -89,15 +121,24 @@ def completes_cut_sentence(text: str, raw: str) -> bool:
     return not (k and last[-k:] == rtoks[-k:])
 
 
+def _label(s: str | None) -> str:
+    """A decision's words without the marks and punctuation copied along from the transcript ("⟨Sigma,⟩")."""
+    return re.sub(r"[⟨⟩]", "", s or "").strip().strip(".,;:!?\"'").strip()
+
+
 def heard_in(heard: str, support: str) -> bool:
     """The heard words occur in the support text as consecutive words (not merely as letters somewhere:
     a one-letter "P" would otherwise match any p in the transcript)."""
     h = [norm_tok(x) for x in heard.split() if norm_tok(x)]
     s = [norm_tok(x) for x in support.split() if norm_tok(x)]
+    if has_hangul(heard) and len("".join(h)) >= 2:
+        # Korean attaches particles to words ("큐러닝을"), so match the characters, not whole words
+        return "".join(h) in "".join(s)
     return bool(h) and any(s[i:i + len(h)] == h for i in range(len(s) - len(h) + 1))
 
 
-def check_section(sentences: list[str], raw: str, heard: str = "", decisions: list[dict] | None = None) -> dict:
+def check_section(sentences: list[str], raw: str, heard: str = "", decisions: list[dict] | None = None,
+                  sources: list[str | None] | None = None, language: str | None = None) -> dict:
     """Trail for a whole section. Found by an agent using the MCP tools: checking each sentence against the
     transcript of its own (estimated) time range flagged every sentence that ended mid-transcript-sentence, and a
     decision was rejected for sentences that merely repeated the decided word. So the unit is the section:
@@ -107,7 +148,7 @@ def check_section(sentences: list[str], raw: str, heard: str = "", decisions: li
     support = raw + " " + heard
     valid, rejected = [], []
     for d in decisions:
-        h, dd = (d.get("heard") or "").strip(), (d.get("decided") or "").strip()
+        h, dd = _label(d.get("heard")), _label(d.get("decided"))
         if h and dd and heard_in(h, support):
             valid.append({"heard": h, "decided": dd, "reason": d.get("reason", "")})
         else:
@@ -116,8 +157,10 @@ def check_section(sentences: list[str], raw: str, heard: str = "", decisions: li
     per = []
     for i, s in enumerate(sentences):
         last = i == len(sentences) - 1
-        per.append({"unsupported": unsupported_words(s, support, allowed),
-                    "completes_cut_sentence": completes_cut_sentence(s, raw) if last else False})
+        src = (sources[i] if sources and i < len(sources) else None) or ""
+        per.append({"unsupported": unsupported_words(s, support, allowed, language),
+                    "completes_cut_sentence": completes_cut_sentence(s, raw) if last else False,
+                    "source": src, "source_found": source_found(src, support) if src.strip() else None})
     return {"sentences": per, "decisions": valid, "rejected_decisions": rejected,
             "changes": diff_changes(raw, " ".join(sentences))}
 
@@ -127,7 +170,7 @@ def check_sentence(text: str, raw: str, heard: str = "", decisions: list[dict] |
     decisions = decisions or []
     valid, rejected = [], []
     for d in decisions:
-        h, dd = (d.get("heard") or "").strip(), (d.get("decided") or "").strip()
+        h, dd = _label(d.get("heard")), _label(d.get("decided"))
         if h and dd and heard_in(h, raw + " " + heard):
             valid.append({"heard": h, "decided": dd, "reason": d.get("reason", "")})
         else:
@@ -149,6 +192,9 @@ def render(text: str, trail: dict, notes: list[str] | None = None) -> str:
         pat = r"(?<![A-Za-z0-9{])" + re.escape(d["decided"]) + r"(?![A-Za-z0-9|])"
         out = re.sub(pat, "{" + d["decided"] + "|원문: " + d["heard"] + "}", out, count=1)
     for w in sorted(set(trail["unsupported"]), key=len, reverse=True):
+        if has_hangul(w):  # Korean particles follow the noun directly ("모델은"): no word boundary after it
+            out = re.sub(r"(?<![⟪{|])(" + re.escape(w) + r")(?![⟫}])", r"⟪\1⟫", out)
+            continue
         out = re.sub(r"(?<![⟪{|\w])(" + re.escape(w) + r")(?![\w⟫}])", r"⟪\1⟫", out, flags=re.I)
     if trail["completes_cut_sentence"]:
         out += " ⟪문장 완성: 원문은 여기서 끊김⟫"

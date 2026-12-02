@@ -71,10 +71,11 @@ class AgentResult:
 
 
 class SlideIndex:
-    def __init__(self, slides):
+    def __init__(self, slides, language: str | None = "en"):
+        from lsa.lang import vectorizer
+
         self.slides = slides
-        self.vec = TfidfVectorizer(lowercase=True, ngram_range=(1, 2), sublinear_tf=True,
-                                   token_pattern=r"(?u)\b[A-Za-z][A-Za-z0-9_]+\b")
+        self.vec = vectorizer(language, stop_words=False)
         self.m = self.vec.fit_transform([f"{s.title} {s.title} {s.text}" for s in slides])
 
     def search(self, query: str, k: int = 3):

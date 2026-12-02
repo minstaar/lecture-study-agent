@@ -50,10 +50,11 @@ def make_chunks(segments: list, window: float = 20.0) -> list[Chunk]:
     return out
 
 
-def similarity(chunks: list[Chunk], slides: list[Slide]) -> np.ndarray:
+def similarity(chunks: list[Chunk], slides: list[Slide], language: str | None = "en") -> np.ndarray:
+    from lsa.lang import vectorizer
+
     slide_docs = [f"{s.title} {s.title} {s.text}" for s in slides]
-    vec = TfidfVectorizer(lowercase=True, stop_words="english", ngram_range=(1, 2), sublinear_tf=True,
-                          token_pattern=r"(?u)\b[A-Za-z][A-Za-z0-9_]+\b")
+    vec = vectorizer(language)
     vec.fit(slide_docs + [c.text for c in chunks])
     a = vec.transform([c.text for c in chunks])
     b = vec.transform(slide_docs)
@@ -61,9 +62,9 @@ def similarity(chunks: list[Chunk], slides: list[Slide]) -> np.ndarray:
 
 
 def align(chunks: list[Chunk], slides: list[Slide], skip_cost: float = 0.02,
-          back_cost: float = 0.25, stay_bonus: float = 0.0) -> list[Alignment]:
+          back_cost: float = 0.25, stay_bonus: float = 0.0, language: str | None = "en") -> list[Alignment]:
     """Best slide sequence under forward-mostly movement (Viterbi over slides)."""
-    sim = similarity(chunks, slides)
+    sim = similarity(chunks, slides, language)
     n, m = sim.shape
     idx = np.arange(m)
     # transition cost from slide j (prev) to k (next)

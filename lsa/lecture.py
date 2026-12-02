@@ -35,7 +35,7 @@ def _deck(pdfs: list[str]):
     return slides
 
 
-def prepare(audio: str, slides: list[str], workdir: str, model: str = "large-v3") -> dict:
+def prepare(audio: str, slides: list[str], workdir: str, model: str = "large-v3", language: str | None = "en") -> dict:
     from lsa.audio import load_audio
     from lsa.stt import to_json, transcribe
 
@@ -44,13 +44,15 @@ def prepare(audio: str, slides: list[str], workdir: str, model: str = "large-v3"
     tr = wd / "transcript.json"
     if not tr.exists():
         t0 = time.time()
-        segs = transcribe(load_audio(audio), model=model)
-        tr.write_text(json.dumps({"model": model, "seconds": round(time.time() - t0, 1), "segments": to_json(segs)},
+        segs = transcribe(load_audio(audio), model=model, language=language)
+        tr.write_text(json.dumps({"model": model, "language": language, "seconds": round(time.time() - t0, 1),
+                                  "segments": to_json(segs)},
                                  ensure_ascii=False), encoding="utf-8")
-    segs = json.loads(tr.read_text(encoding="utf-8"))["segments"]
+    info = json.loads(tr.read_text(encoding="utf-8"))
+    segs = info["segments"]
     deck = _deck(slides)
     sections = []
-    for a in align(make_chunks(segs), deck):
+    for a in align(make_chunks(segs), deck, language=info.get("language", "en")):
         if sections and sections[-1]["slide"] == a.slide:
             sections[-1]["end"] = a.chunk.end
         else:
@@ -69,8 +71,17 @@ class Lecture:
     def __init__(self, workdir: str):
         self.wd = Path(workdir)
         self.meta = json.loads((self.wd / "lecture.json").read_text(encoding="utf-8"))
-        segs = json.loads((self.wd / "transcript.json").read_text(encoding="utf-8"))["segments"]
+        self.info = json.loads((self.wd / "transcript.json").read_text(encoding="utf-8"))
+        self.language = self.info.get("language", "en")
+        segs = self.info["segments"]
         self.words = words_from_segments(segs)
+        # index of the first word of every Whisper segment (segments start about where sentences start)
+        self.seg_first, k = set(), 0
+        for sg in segs:
+            n = sum(1 for w in sg.get("words", []) if w["word"].strip())
+            if n:
+                self.seg_first.add(k)
+            k += n
         self.deck = _deck(self.meta["slides"])
         self.by_num = {s.number: s for s in self.deck}
         self._index = None
@@ -92,10 +103,12 @@ class Lecture:
     def _words(self, start: float, end: float):
         return [w for w in self.words if start <= w.start < end]
 
-    def raw_text(self, start: float, end: float, every: float = 10.0) -> str:
+    def raw_text(self, start: float, end: float, every: float = 8.0) -> str:
+        """Time marks at the start of Whisper segments (about where sentences start), at least `every` seconds
+        apart, so a sentence's time can be read off the transcript."""
         out, last = [], -1e9
         for w in self._words(start, end):
-            if w.start - last >= every:
+            if not out or (w.i in self.seg_first and w.start - last >= every):
                 out.append(f"[{mmss(w.start)}|{w.start:.1f}s]")
                 last = w.start
             out.append(f"⟨{w.text}⟩" if w.prob < LOW_CONF else w.text)
@@ -112,7 +125,7 @@ class Lecture:
         from lsa.agent import SlideIndex
 
         if self._index is None:
-            self._index = SlideIndex(self.deck)
+            self._index = SlideIndex(self.deck, self.language)
         return [{"slide": s.number, "title": s.title, "text": s.text[:1500]} for s in self._index.search(query, k)]
 
     def listen_again(self, start: float, end: float) -> dict:
@@ -121,8 +134,8 @@ class Lecture:
 
         if self._listener is None:
             # re-listen with the same Whisper model that made the transcript (prepare --model)
-            model = json.loads((self.wd / "transcript.json").read_text(encoding="utf-8")).get("model", "large-v3")
-            self._listener = Listener(load_audio(self.meta["audio"]), model=model)
+            self._listener = Listener(load_audio(self.meta["audio"]), model=self.info.get("model", "large-v3"),
+                                      language=self.language)
         text, conf = self._listener.listen(start, end)  # pads ±3 s, no hints (hints made Whisper invent text)
         rec = {"start": round(start, 1), "end": round(end, 1), "text": text, "confidence": conf}
         self.heard.append(rec)
@@ -130,23 +143,28 @@ class Lecture:
 
     # --- writing -----------------------------------------------------------------------------------
     def save_explanation(self, sid: int, sentences: list[dict], decisions: list[dict], notes: list[str]) -> dict:
-        """Store an explanation for a section and return its trail. Each sentence: {text, start, end} (seconds).
-        Checks run on the whole section (lsa.trail.check_section); sentence times are for navigation only."""
+        """Store an explanation for a section and return its trail. Each sentence: {text, source, start, end}:
+        source = the transcript words the sentence explains, copied. Checks run on the whole section
+        (lsa.trail.check_section); sentence times are for navigation only."""
         from lsa.trail import check_section
 
         sec = next(x for x in self.meta["sections"] if x["id"] == sid)
         raw = " ".join(w.text for w in self._words(sec["start"], sec["end"]))
         heard = " ".join(h["text"] for h in self.heard if h["end"] + 3 >= sec["start"] and h["start"] - 3 <= sec["end"])
         texts = [s["text"] for s in sentences]
-        tr = check_section(texts, raw, heard, decisions)
+        tr = check_section(texts, raw, heard, decisions, [s.get("source") for s in sentences], self.language)
         checked, warnings = [], []
         for i, (s, st) in enumerate(zip(sentences, tr["sentences"]), 1):
             trail = {**st, "decisions": tr["decisions"]}
-            checked.append({"text": s["text"], "start": float(s.get("start", sec["start"])),
+            checked.append({"text": s["text"], "source": s.get("source", ""), "start": float(s.get("start", sec["start"])),
                             "end": float(s.get("end", sec["end"])), "trail": st, "markdown": render(s["text"], trail)})
             if st["unsupported"]:
                 warnings.append(f"sentence {i}: not in this section's transcript or re-listens: {', '.join(st['unsupported'])} "
                                 "(move to notes as an addition, declare as a decision, or remove)")
+            if st["source_found"] is None:
+                warnings.append(f"sentence {i}: no source; add the transcript words it explains, copied")
+            elif not st["source_found"]:
+                warnings.append(f"sentence {i}: source not found in this section's transcript or re-listens; copy it exactly")
             if st["completes_cut_sentence"]:
                 warnings.append(f"sentence {i}: the section's transcript stops mid-sentence, but your last sentence is finished; end it with …")
         for r in tr["rejected_decisions"]:
@@ -156,6 +174,15 @@ class Lecture:
         (self.wd / "explanations.json").write_text(json.dumps(self.explanations, ensure_ascii=False, indent=1), encoding="utf-8")
         return {"section": sid, "warnings": warnings,
                 "markdown": " ".join(c["markdown"] for c in checked) + "".join(f" [보충: {n}]" for n in notes if n.strip())}
+
+    def revise_sentence(self, sid: int, index: int, text: str, source: str | None = None) -> dict:
+        """Replace one saved sentence (1-based index) and re-check the section."""
+        ex = self.explanations[str(sid)]
+        sents = [{k: c[k] for k in ("text", "source", "start", "end") if k in c} for c in ex["sentences"]]
+        sents[index - 1]["text"] = text
+        if source is not None:
+            sents[index - 1]["source"] = source
+        return self.save_explanation(sid, sents, ex["decisions"], ex["notes"])
 
     def export(self) -> Path:
         lines = ["# 학습 노트", "", f"- 녹음: `{Path(self.meta['audio']).name}`",

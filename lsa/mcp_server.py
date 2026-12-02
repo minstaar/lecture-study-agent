@@ -16,20 +16,25 @@ from mcp.server.mcpserver import MCPServer
 
 from lsa.lecture import Lecture
 
-INSTRUCTIONS = """Tools for studying a recorded university lecture slide by slide.
+INSTRUCTIONS = """Tools for studying a recorded university lecture slide by slide. Lectures may be in any
+language (English, Korean, ...); write the explanation in the language the user asks for.
 
 Workflow: open_lecture -> list_sections -> for a section: get_section, then write an explanation and
 save_explanation. Rules (from measured failures of earlier versions):
 - The transcript is a phone recording run through speech recognition. Words in ⟨ ⟩ were recognised with
-  low confidence. Math symbols are often misheard ("theta" as "data", "phi" as "P").
+  low confidence. Math symbols are often misheard ("theta" as "data", "phi" as "P"), and in a Korean lecture
+  English terms are often written in Hangul.
 - For flagged words that matter for the meaning, call listen_again on that time range before deciding.
   Listening again never uses hints: hints made the recogniser invent text.
 - Write what the lecturer explained, in clear sentences. Do not summarise away steps.
+- Every sentence has a `source`: the transcript words it explains, copied (a phrase to a sentence, without
+  the [mm:ss|s] marks). It is how a reader finds what the sentence is based on, in any language.
 - When you decide a term or symbol from context, list it in `decisions` with the exact transcript words in `heard`.
 - Anything the lecturer did not say goes in `notes` (shown as [보충]). Never put it in a sentence.
 - If the transcript stops mid-sentence, end your sentence with "…". Do not finish it.
-- save_explanation returns warnings (words with no source, finished cut sentences, rejected decisions).
-  Fix them and save again. If you still cannot tell what was said, tell the user the time so they can listen."""
+- save_explanation returns warnings (words with no source, sources not found, finished cut sentences,
+  rejected decisions). Fix them (revise_sentence for one sentence) and save again. If you still cannot tell
+  what was said, tell the user the time so they can listen."""
 
 server = MCPServer("lecture-study", instructions=INSTRUCTIONS)
 _state: dict = {}
@@ -87,12 +92,20 @@ def save_explanation(section_id: int, sentences: list[dict], decisions: list[dic
                      notes: list[str] | None = None) -> dict:
     """Save the explanation of a section and get its trail back.
 
-    sentences: [{"text": str, "start": seconds, "end": seconds}] covering the section in order.
+    sentences: [{"text": str, "source": copied transcript words it explains, "start": seconds, "end": seconds}]
+               covering the section in order.
     decisions: [{"heard": exact transcript words, "decided": what you wrote instead, "reason": str}].
     notes: additions the lecturer did not say (shown as [보충]).
-    Returns warnings to fix (words with no source, finished cut sentences, rejected decisions) and the
-    rendered markdown."""
+    Returns warnings to fix (words with no source, sources not found, finished cut sentences, rejected
+    decisions) and the rendered markdown."""
     return _lecture().save_explanation(section_id, sentences, decisions or [], notes or [])
+
+
+@server.tool()
+def revise_sentence(section_id: int, index: int, text: str, source: str | None = None) -> dict:
+    """Replace one saved sentence (1-based index, optionally with a new source) and re-check the whole section.
+    Same result as save_explanation."""
+    return _lecture().revise_sentence(section_id, index, text, source)
 
 
 @server.tool()

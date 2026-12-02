@@ -22,6 +22,7 @@ def main() -> None:
     p.add_argument("--workdir", required=True)
     p.add_argument("--model", default="large-v3",
                    help="Whisper model. Without an NVIDIA GPU the CPU is used (int8); large-v3-turbo is much faster there")
+    p.add_argument("--language", default="en", help="lecture language: en, ko, ... or auto")
     s = sub.add_parser("sections")
     s.add_argument("--workdir", required=True)
     e = sub.add_parser("export")
@@ -32,7 +33,8 @@ def main() -> None:
 
         dev, ctype = device()
         print(f"Whisper {args.model} on {dev} ({ctype})" + (" - this can take a long time; try --model large-v3-turbo" if dev == "cpu" else ""))
-        meta = prepare(args.audio, args.slides, args.workdir, args.model)
+        lang = None if args.language == "auto" else args.language
+        meta = prepare(args.audio, args.slides, args.workdir, args.model, lang)
         print(f"prepared: {meta['duration'] / 60:.1f} min, {len(meta['sections'])} sections -> {args.workdir}")
     elif args.cmd == "sections":
         for s in Lecture(args.workdir).sections():
