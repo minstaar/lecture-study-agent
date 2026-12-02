@@ -65,8 +65,8 @@ class Correction:
 
 
 def chat(messages: list[dict], schema: dict | None = None, tools: list | None = None,
-         num_ctx: int = 8192, model: str = MODEL) -> dict:
-    body = {"model": model, "messages": messages, "stream": False, "think": False,
+         num_ctx: int = 8192, model: str = MODEL, think: bool = False) -> dict:
+    body = {"model": model, "messages": messages, "stream": False, "think": think,
             "options": {"temperature": 0, "seed": 0, "num_ctx": num_ctx}}
     if schema:
         body["format"] = schema
