@@ -48,9 +48,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--other", default="q5/judge_claude.json")
+    ap.add_argument("--pieces", default="q5/pieces.json")
+    ap.add_argument("--qwen-out", default="q5/judge_qwen.json")
+    ap.add_argument("--out", default="explanation_layer.md")
+    ap.add_argument("--title", default="# Q5. 설명 층 점검 (원문 층 기준)")
     args = ap.parse_args()
     d = Path(args.dir)
-    pieces = json.loads((d / "q5" / "pieces.json").read_text(encoding="utf-8"))
+    pieces = json.loads((d / args.pieces).read_text(encoding="utf-8"))
     qwen = {}
     for p in pieces:
         resp = chat([{"role": "system", "content": SYSTEM},
@@ -62,7 +66,7 @@ def main() -> None:
             v = {"unsupported": None, "unsupported_claims": [], "wrong_decisions": None, "reason": "unreadable"}
         qwen[p["id"]] = v
         print(p["id"], v.get("unsupported"), v.get("wrong_decisions"), (v.get("reason") or "")[:90], flush=True)
-    (d / "q5" / "judge_qwen.json").write_text(json.dumps(qwen, ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / args.qwen_out).write_text(json.dumps(qwen, ensure_ascii=False, indent=1), encoding="utf-8")
 
     other = json.loads((d / args.other).read_text(encoding="utf-8"))["pieces"]
     ids = [p["id"] for p in pieces]
@@ -72,7 +76,7 @@ def main() -> None:
     qw = sum(int(qwen[i]["wrong_decisions"] or 0) for i in ids)
     cw = sum(int(other[i]["wrong_decisions"]) for i in ids)
     both = sum(x and y for x, y in zip(qa, ca))
-    lines = ["# Q5. 설명 층 점검 (원문 층 기준)", "",
+    lines = [args.title, "",
              "사전 등록: [eval_protocol_real.md](../eval_protocol_real.md)의 Q5와 그 판정 방식 변경. Q1~Q4에서 쓰지 않은 새 구간 3개(약 6분), "
              f"설명 층 조각 {len(ids)}개, 문맥 판단 표시 `{{결정|원문}}` {decisions}개.",
              "기준은 녹음이 아니라 원문 층(Whisper 전사)이다. 판정자는 AI 둘이며, Claude가 먼저 판정해 저장한 뒤 qwen을 돌렸다. 사람 판정이 아니다.", "",
@@ -84,7 +88,7 @@ def main() -> None:
              "**사전 기준** (근거 없는 주장 조각 5% 이하, 문맥 판단 정확도 70% 이상): "
              + ("Claude 기준 " + ("충족" if sum(ca) / len(ids) <= 0.05 and (decisions - cw) / decisions >= 0.7 else "미충족"))
              + ", " + ("qwen 기준 " + ("충족" if sum(qa) / len(ids) <= 0.05 and (decisions - qw) / decisions >= 0.7 else "미충족")) + "."]
-    (ROOT / "docs" / "results" / "explanation_layer.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (ROOT / "docs" / "results" / args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print("\nper piece (qwen / claude):")
     for i in ids:
