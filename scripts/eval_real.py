@@ -157,6 +157,7 @@ def main() -> None:
             left = body.count("____")
             if left:
                 print(f"warning: {path.name} still has {left} unfilled blanks; they are left out of scoring")
+            body = body.replace("⟦", " ").replace("⟧", " ")  # term marks in drafts
             return _re.sub(r"\[\?\]|____", " ", body)
 
         refs = {cid: _ref(verb[cid]) for cid in have}
