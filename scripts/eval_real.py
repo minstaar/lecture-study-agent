@@ -105,11 +105,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--slides", nargs="+", required=True)
+    ap.add_argument("--context", action="store_true",
+                    help="sensitivity analysis: include gold spans decided from context ({...}) instead of leaving them out")
     args = ap.parse_args()
+    suffix = ".context" if args.context else ""
     d = Path(args.dir)
     meta = json.loads((d / "clips.json").read_text(encoding="utf-8"))
     clip_ids = [c["id"] for c in meta["clips"]]
-    golds = {cid: read_gold(d / "gold" / f"{cid}.txt") for cid in clip_ids}
+    golds = {cid: read_gold(d / "gold" / f"{cid}{suffix}.txt") for cid in clip_ids}
     if not any(golds.values()):
         raise SystemExit("gold files are empty: write the spoken terms first")
     slides = [s for pdf in args.slides for s in load_slides(pdf)]
@@ -124,9 +127,14 @@ def main() -> None:
         found[cond] = [r[1] for r in rows]
 
     spoken = sum(len(g) for g in golds.values())
-    lines = ["# 실제 수업 녹음 평가 결과", "",
+    lines = ["# 실제 수업 녹음 평가 결과" + (" — 민감도 분석 (문맥으로 정한 정답 포함)" if args.context else ""), "",
              f"사전 등록: [docs/eval_protocol_real.md](../eval_protocol_real.md). 클립 {len(clip_ids)}개 "
              f"(총 {sum(c['end'] - c['start'] for c in meta['clips']) / 60:.1f}분), 정답 용어 발화 {spoken}개(사람이 직접 듣고 작성).",
+             ("정답 작성자가 소리만으로는 정할 수 없어 강의 문맥으로 정한 자리(수식 기호 θ, φ 9곳)를 **포함**한 결과다. "
+              "주 결과는 [real_lecture.md](real_lecture.md)."
+              if args.context else
+              "정답 작성자가 소리만으로는 정할 수 없어 강의 문맥으로 정한 자리(수식 기호 θ, φ 9곳)는 **제외**했다. "
+              "포함한 결과는 [real_lecture.context.md](real_lecture.context.md)."),
              "녹음·전사본·강의자료는 공개하지 않는다. 아래는 집계 수치다.", "",
              "| 조건 | 용어 재현율 | 과잉 교정(말하지 않은 용어 삽입) |", "|---|---|---|"]
     for cond in sorted(table):
@@ -162,15 +170,9 @@ def main() -> None:
         from lsa.terms import eval_vocabulary
 
         vocab = eval_vocabulary(slides) | {w for g in golds.values() for t in g for w in normalize(t).split()}
-        def _ref(path: Path) -> str:
-            body = "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#"))
-            left = body.count("____")
-            if left:
-                print(f"warning: {path.name} still has {left} unfilled blanks; they are left out of scoring")
-            body = body.replace("⟦", " ").replace("⟧", " ")  # term marks in drafts
-            return _re.sub(r"\[\?\]|____", " ", body)
+        from lsa.goldtext import read_verbatim
 
-        refs = {cid: _ref(verb[cid]) for cid in have}
+        refs = {cid: read_verbatim(verb[cid], context=args.context) for cid in have}
         lines += ["", f"## 보조 지표: 문장 전체 채점 (받아 적은 정답이 있는 클립 {len(have)}개)", "",
                   "`[?]`(안 들린 곳)은 정답에서 빼고 채점한다. 교정이 용어 아닌 단어를 망가뜨리지 않았는지 확인하는 용도다.", "",
                   "| 조건 | WER | 용어 아닌 단어의 WER | 대체/삭제/삽입 |", "|---|---|---|---|"]
@@ -183,11 +185,9 @@ def main() -> None:
             nt_err = sum(round(s.nonterm_wer * (s.words - s.term_total)) for s in ss)
             lines.append(f"| {cond} | {err / words:.1%} | {nt_err / nt_tot:.1%} | "
                          f"{sum(s.substitutions for s in ss)}/{sum(s.deletions for s in ss)}/{sum(s.insertions for s in ss)} |")
-    out = ROOT / "docs" / "results" / "real_lecture.md"
+    out = ROOT / "docs" / "results" / f"real_lecture{suffix}.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    n = blind_review(d)
     print("\n".join(lines))
-    print(f"\nblind review sheet: {n} edits -> {d / 'review_blind.md'}")
 
 
 if __name__ == "__main__":

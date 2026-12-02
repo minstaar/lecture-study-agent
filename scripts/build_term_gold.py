@@ -32,13 +32,9 @@ def is_term(w: str) -> bool:
     return len(low) >= 4 and not low.endswith("ly") and _zipf(low) < 4.0
 
 
-def verified_text(path: Path) -> str:
-    body = "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#"))
-    body = body.replace("⟦", " ").replace("⟧", " ")
-    return re.sub(r"\S*\[\?\]\S*|(?<!\S)\?(?!\S)", " ", body)
-
-
 def main() -> None:
+    from lsa.goldtext import read_verbatim
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--exclude", nargs="*", default=[])
@@ -46,18 +42,22 @@ def main() -> None:
     d = Path(args.dir)
     excl = {w.lower() for w in args.exclude}
     clips = [c["id"] for c in json.loads((d / "clips.json").read_text(encoding="utf-8"))["clips"]]
-    summary = {}
-    for cid in clips:
-        text = verified_text(d / "gold" / f"{cid}_verbatim.txt")
-        terms = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9_]*", text) if is_term(w) and w.lower() not in excl]
-        out = d / "gold" / f"{cid}.txt"
-        if out.exists() and not (d / "gold" / f"{cid}_manual.txt").exists():
-            out.replace(d / "gold" / f"{cid}_manual.txt")  # keep any hand-made list for reference
-        out.write_text(f"# {cid}: term gold derived by rule from {cid}_verbatim.txt (scripts/build_term_gold.py)\n"
-                       + "\n".join(terms) + "\n", encoding="utf-8")
-        summary[cid] = terms
-        print(f"{cid}: {len(terms)} term occurrences, {len(set(t.lower() for t in terms))} distinct")
-    (d / "gold" / "terms_by_rule.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    # two versions: context-decided spans {..} left out (primary) / included (sensitivity)
+    for context, suffix in ((False, ""), (True, ".context")):
+        summary = {}
+        for cid in clips:
+            text = read_verbatim(d / "gold" / f"{cid}_verbatim.txt", context=context)
+            terms = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9_]*", text) if is_term(w) and w.lower() not in excl]
+            out = d / "gold" / f"{cid}{suffix}.txt"
+            if not suffix and out.exists() and not (d / "gold" / f"{cid}_manual.txt").exists():
+                out.replace(d / "gold" / f"{cid}_manual.txt")  # keep any hand-made list for reference
+            out.write_text(f"# {cid}: term gold derived by rule from {cid}_verbatim.txt "
+                           f"({'context spans included' if context else 'context spans left out'})\n"
+                           + "\n".join(terms) + "\n", encoding="utf-8")
+            summary[cid] = terms
+            print(f"{cid}{suffix}: {len(terms)} term occurrences, {len(set(t.lower() for t in terms))} distinct")
+        (d / "gold" / f"terms_by_rule{suffix}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1),
+                                                                encoding="utf-8")
 
 
 if __name__ == "__main__":
