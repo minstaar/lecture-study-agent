@@ -238,8 +238,12 @@ class Lecture:
             if not ex:
                 continue
             fixed = [c for c in self.meta.get("slide_changes", []) if c["section"] == s["id"]]
-            note = (f" (슬라이드 정렬 수정: 자동 정렬은 {s.get('auto_slide', fixed[0]['from'])}, 이유: {fixed[-1]['reason']})"
-                    if fixed else "")
+            auto = s.get("auto_slide", fixed[0]["from"]) if fixed else s["slide"]
+            # Only when the slide differs from the automatic one: a split-off part that kept its slide is not a
+            # correction (the demo run showed one headed "자동 정렬은 9" on slide 9, with the other part's reason).
+            # Every change, splits included, is listed in the record at the end.
+            why = next((c["reason"] for c in reversed(fixed) if c.get("to") == s["slide"]), fixed[-1]["reason"] if fixed else "")
+            note = f" (슬라이드 정렬 수정: 자동 정렬은 {auto}, 이유: {why})" if s["slide"] != auto else ""
             lines += [f"## [{mmss(s['start'])}–{mmss(s['end'])}] 슬라이드 {s['slide']}: {s['title']}{note}", ""]
             for c in ex["sentences"]:
                 lines.append(f"- `{mmss(c['start'])}` {c['markdown']}")

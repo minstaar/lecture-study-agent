@@ -71,3 +71,26 @@ def test_tool_calls_are_traced(tmp_path, monkeypatch):
     recs = [json.loads(l) for l in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [r["tool"] for r in recs] == ["list_sections", "set_section_slide"]
     assert recs[1]["args"]["reason"] == "talks about B" and "result" in recs[1]
+
+
+def test_split_part_that_keeps_its_slide_is_not_headed_as_a_correction(tmp_path, monkeypatch):
+    import json
+    from lsa.lecture import Lecture
+    from lsa.slides import Slide
+
+    seg = lambda t0, txt: {"start": t0, "end": t0 + 5, "text": txt,
+                           "words": [{"word": " " + txt, "start": t0, "end": t0 + 5, "prob": 0.9}]}
+    (tmp_path / "transcript.json").write_text(json.dumps({"model": "x", "language": "en", "segments": [
+        seg(0, "topics here"), seg(10, "computer does")]}), encoding="utf-8")
+    (tmp_path / "lecture.json").write_text(json.dumps({"audio": "a.m4a", "slides": [], "duration": 15, "sections": [
+        {"id": 1, "slide": 2, "start": 0, "end": 15, "title": "B"}]}), encoding="utf-8")
+    monkeypatch.setattr("lsa.lecture._deck", lambda pdfs: [Slide(1, "A", "A"), Slide(2, "B", "B")])
+    lec = Lecture(str(tmp_path))
+    lec.set_section_slide(1, 2, "B starts at 10 s", from_time=10)   # later part keeps slide 2
+    lec.set_section_slide(1, 1, "first part is about A")
+    for sid in (1, 2):
+        lec.save_explanation(sid, [{"text": "x", "source": "", "start": 0, "end": 1}], [], [])
+    md = lec.export().read_text(encoding="utf-8")
+    heads = [l for l in md.splitlines() if l.startswith("## [")]
+    assert "자동 정렬은 2, 이유: first part is about A" in heads[0]
+    assert "정렬 수정" not in heads[1]
