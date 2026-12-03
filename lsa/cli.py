@@ -33,8 +33,8 @@ def main() -> None:
 
         dev, ctype = device()
         hint = ""
-        if dev == "cpu":  # measured on a 5 min clip, 12-thread CPU: large-v3 1.8x the audio length, turbo 0.37x
-            hint = " - about twice the audio length" + ("; --model large-v3-turbo takes about a third"
+        if dev == "cpu":  # 5 min clip, 12-thread CPU: large-v3 0.9x-1.8x the audio length (two runs), turbo 0.37x
+            hint = " - about 1-2x the audio length" + ("; --model large-v3-turbo takes about a third"
                                                        if args.model == "large-v3" else "")
         print(f"Whisper {args.model} on {dev} ({ctype})" + hint)
         lang = None if args.language == "auto" else args.language
