@@ -113,20 +113,20 @@ def main() -> None:
 
     (d / "review").mkdir(exist_ok=True)
     (d / "review" / f"judged{suffix}.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    lines = ["# 교정 판정: 사람이 들은 정답 기준", "",
-             "각 수정을 하나씩 적용해, 그 발화가 정답(정답 작성자가 녹음을 듣고 받아 적은 문장)에 가까워졌는지로 판정했다.",
-             "수식은 읽은 형태로 비교했다(예: p(x|z) → p of x given z). 스크립트: `scripts/judge_edits.py`.", "",
-             "| 교정 조건 | 적용된 수정 | 맞게 고침 | 잘못 바꿈 | 변화 없음 | 정밀도 O/(O+X) |", "|---|---|---|---|---|---|"]
+    lines = ["# 용어 교정 결과 · 수정별 평가", "",
+             "교정 제안을 하나씩 적용해, 녹음을 듣고 받아 적은 문장과의 단어 오류가 줄었는지 비교했습니다.",
+             "수식은 읽는 형태로 비교했습니다. 슬라이드를 주지 않은 조건은 `noslide`, 정렬된 슬라이드를 준 조건은 `aligned`, 슬라이드 재검색을 허용한 조건은 `agent`입니다.", "",
+             "| 교정 조건 | 적용된 수정 | 맞게 고침 | 잘못 바꿈 | 변화 없음 | 개선 비율 (변화 없음 제외) |", "|---|---|---|---|---|---|"]
     for cond in ("noslide", "aligned", "agent"):
         c = applied[cond]
         n = sum(c.values())
         prec = f"{c['O'] / (c['O'] + c['X']):.0%}" if c["O"] + c["X"] else "-"
         lines.append(f"| {cond} | {n} | {c['O']} | {c['X']} | {c['?']} | {prec} |")
-    lines += ["", f"안전장치가 막은 수정 {sum(refused.values())}건: 적용했다면 맞게 고쳤을 것 {refused['O']}건, "
-                  f"잘못 바꿨을 것 {refused['X']}건, 변화 없음 {refused['?']}건."]
+    lines += ["", f"규칙 검사에서 거부된 수정 {sum(refused.values())}건: 적용하면 오류가 줄어드는 경우 {refused['O']}건, "
+                  f"오류가 늘어나는 경우 {refused['X']}건, 변화 없음 {refused['?']}건."]
     if args.context:
-        lines.insert(1, "\n민감도 분석: 정답 작성자가 강의 문맥으로 정한 자리(수식 기호 θ, φ)를 포함한 판정. "
-                        "주 결과는 [edit_judgment.md](edit_judgment.md).")
+        lines.insert(1, "\n강의 문맥으로 판단한 수식 기호(θ, φ)도 정답에 넣어 같은 방식으로 채점했습니다. "
+                        "[주 결과](edit_judgment.md)에서 문맥으로 판단한 기호를 제외한 집계를 볼 수 있습니다.")
     (ROOT / "docs" / "results" / f"edit_judgment{suffix}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 

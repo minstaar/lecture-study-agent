@@ -24,11 +24,13 @@ def model_name() -> str:
 
 def encode(texts: list[str], name: str | None = None) -> np.ndarray:
     """Unit-length embeddings, one row per text."""
+    import torch
     from sentence_transformers import SentenceTransformer
 
     name = name or model_name()
     if name not in _MODELS:
         from lsa.stt import device
 
-        _MODELS[name] = SentenceTransformer(name, device="cuda" if device()[0] == "cuda" else "cpu")
+        embed_device = "cuda" if device()[0] == "cuda" and torch.cuda.is_available() else "cpu"
+        _MODELS[name] = SentenceTransformer(name, device=embed_device)
     return _MODELS[name].encode(texts, batch_size=16, normalize_embeddings=True, show_progress_bar=False)

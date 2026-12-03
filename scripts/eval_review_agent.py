@@ -146,20 +146,20 @@ def main() -> None:
             broken_terms += max(-diff, 0)
 
     P = tot["problems"]
-    lines = ["# Q4. 검수 보조 에이전트 평가", "",
+    lines = ["# 다시 들어야 할 구간 찾기 (Q4)", "",
              "사전 등록: [eval_protocol_real.md](../eval_protocol_real.md)의 Q4. 입력은 Whisper large-v3 전사, 6개 클립 "
              f"{minutes:.1f}분. 문제 구간 {P}개(Whisper가 틀리거나 빠뜨린 용어 {P - tot['ctx']}개 + 정답 작성자가 문맥으로만 정한 곳 {tot['ctx']}개).",
-             "", "| | B0 아무것도 안 함 | B1 확신도 < 0.5 전부 넘김 | **A 검수 에이전트** |", "|---|---|---|---|",
+             "", "| | 수정·검수 없음 | 확신도 0.5 미만 전부 전달 | **검수 에이전트** |", "|---|---|---|---|",
              f"| 문제 구간 재현율 (고쳤거나 사람에게 넘김) | 0/{P} | {tot['B1_cov']}/{P} = {tot['B1_cov'] / P:.0%} | {tot['A_cov']}/{P} = {tot['A_cov'] / P:.0%} |",
              f"| └ 문맥으로만 정할 수 있던 곳 | 0/{tot['ctx']} | {tot['ctx_B1']}/{tot['ctx']} | {tot['ctx_A']}/{tot['ctx']} |",
-             f"| 사람에게 넘긴 구간 (분당) | 0 | {tot['B1_asks']} ({tot['B1_asks'] / minutes:.1f}) | {tot['A_asks']} ({tot['A_asks'] / minutes:.1f}) |",
+             f"| 사람에게 넘긴 구간 수 (괄호는 분당) | 0 | {tot['B1_asks']} ({tot['B1_asks'] / minutes:.1f}) | {tot['A_asks']} ({tot['A_asks'] / minutes:.1f}) |",
              f"| 넘긴 구간 중 실제 문제와 겹친 비율 | - | {tot['B1_asks_hit'] / max(tot['B1_asks'], 1):.0%} | {tot['A_asks_hit'] / max(tot['A_asks'], 1):.0%} |",
              f"| 용어 재현율 (자동 수정 후) | {term_before}/{term_spoken} = {term_before / term_spoken:.1%} | (수정 안 함) | {term_after}/{term_spoken} = {term_after / term_spoken:.1%} |",
              "", f"에이전트가 검토한 후보 {tot['spans']}개: 그대로 둠 {tot['keep']}, 자동 수정 {tot['fix']}, 사람에게 넘김 {tot['ask']}.",
-             f"자동 수정이 고친 용어 {fixed_terms}개, 망가뜨린 용어 {broken_terms}개.", ""]
+             f"자동 수정이 고친 용어 {fixed_terms}개, 새 오류가 생긴 용어 {broken_terms}개.", ""]
     ok = (tot["A_cov"] >= tot["B1_cov"] and tot["A_asks"] <= tot["B1_asks"] / 2 and broken_terms <= fixed_terms)
-    lines.append("**사전 등록한 성공 기준** (B1보다 재현율이 같거나 높고, 넘긴 양은 절반 이하, 망가뜨린 용어 ≤ 고친 용어): "
-                 + ("**충족**" if ok else "**미충족**"))
+    lines.append("사전 기준은 문제 구간 재현율을 유지하면서 사람이 확인할 양을 기존 규칙의 절반 이하로 줄이고, 새 용어 오류를 개선한 수 이하로 유지하는 것입니다. 평가 결과는 "
+                 + ("**충족**" if ok else "**미충족**") + "입니다.")
     (ROOT / "docs" / "results" / "review_agent.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 

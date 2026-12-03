@@ -25,6 +25,32 @@ def clean(text: str) -> str:
     return text
 
 
+def add_lecture_sources(notes: str, workdir: Path) -> str:
+    metadata = workdir / "lecture.json"
+    if not metadata.is_file():
+        return notes
+    audio = json.loads(metadata.read_text(encoding="utf-8"))["audio"].replace("\\", "/")
+    if not ("/" + audio).endswith("/data/raw/ocw-6.0001/lec01/video.mp4"):
+        return notes
+
+    sections = re.findall(r"^## \[(\d+:\d{2})–(\d+:\d{2})\] 슬라이드 (\d+):", notes, re.MULTILINE)
+    if not sections:
+        return notes
+    start, _, first_slide = sections[0]
+    end = sections[-1][1]
+    minutes, seconds = map(int, start.split(":"))
+    video = f"https://www.youtube.com/watch?v=nykOeWgQcHM&t={60 * minutes + seconds}s"
+    slides = (
+        "https://ocw.mit.edu/courses/6-0001-introduction-to-computer-science-and-programming-in-python-fall-2016/"
+        f"e921a690079369751bcce3e34da6c6ee_MIT6_0001F16_Lec1.pdf#page={first_slide}"
+    )
+    sources = (
+        f"MIT OCW 6.0001 1강 *What is Computation?*의 {start}–{end} 구간입니다.\n\n"
+        f"[**강의 영상 · {start}부터**]({video}) · [**강의 슬라이드 PDF · {first_slide}쪽부터**]({slides})\n"
+    )
+    return notes.replace("- 녹음: `video.mp4`\n", sources + "\n", 1)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--workdir", default="data/work/demo/lec01")
@@ -32,7 +58,8 @@ def main() -> None:
     args = ap.parse_args()
     wd, out = Path(args.workdir), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "study_notes.md").write_text(clean((wd / "study_notes.md").read_text(encoding="utf-8")), encoding="utf-8")
+    notes = clean((wd / "study_notes.md").read_text(encoding="utf-8"))
+    (out / "study_notes.md").write_text(add_lecture_sources(notes, wd), encoding="utf-8")
     (out / "trace.jsonl").write_text(clean((wd / "trace.jsonl").read_text(encoding="utf-8")), encoding="utf-8")
     msgs, head = [], ""
     for line in (wd / "agent.jsonl").read_text(encoding="utf-8").splitlines():

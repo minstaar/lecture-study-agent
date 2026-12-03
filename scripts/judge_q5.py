@@ -51,7 +51,7 @@ def main() -> None:
     ap.add_argument("--pieces", default="q5/pieces.json")
     ap.add_argument("--qwen-out", default="q5/judge_qwen.json")
     ap.add_argument("--out", default="explanation_layer.md")
-    ap.add_argument("--title", default="# Q5. 설명 층 점검 (원문 층 기준)")
+    ap.add_argument("--title", default="# 노트 설명의 근거 확인 · 초판 (Q5)")
     args = ap.parse_args()
     d = Path(args.dir)
     pieces = json.loads((d / args.pieces).read_text(encoding="utf-8"))
@@ -79,7 +79,7 @@ def main() -> None:
     lines = [args.title, "",
              "사전 등록: [eval_protocol_real.md](../eval_protocol_real.md)의 Q5와 그 판정 방식 변경. Q1~Q4에서 쓰지 않은 새 구간 3개(약 6분), "
              f"설명 층 조각 {len(ids)}개, 문맥 판단 표시 `{{결정|원문}}` {decisions}개.",
-             "기준은 녹음이 아니라 원문 층(Whisper 전사)이다. 판정자는 AI 둘이며, Claude가 먼저 판정해 저장한 뒤 qwen을 돌렸다. 사람 판정이 아니다.", "",
+             "설명은 Whisper 전사와 대조했습니다. Claude의 판정을 먼저 저장한 뒤 로컬 qwen3:8b가 별도로 판정했습니다.", "",
              "| 판정자 | 근거 없는 주장이 있는 조각 | 문맥 판단 정확도 |", "|---|---|---|",
              f"| Claude (개발 세션) | {sum(ca)}/{len(ids)} ({sum(ca) / len(ids):.0%}) | {decisions - cw}/{decisions} ({(decisions - cw) / decisions:.0%}) |",
              f"| qwen3:8b (로컬, 자동) | {sum(qa)}/{len(ids)} ({sum(qa) / len(ids):.0%}) | {decisions - qw}/{decisions} ({(decisions - qw) / decisions:.0%}) |",

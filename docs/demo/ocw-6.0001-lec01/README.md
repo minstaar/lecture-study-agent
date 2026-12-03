@@ -1,99 +1,86 @@
-# 공개 데모: 에이전트가 MCP 도구만으로 강의 노트를 만든다
+# 공개 데모 · MIT 강의로 만든 한국어 노트
 
-강의는 MIT OCW 6.0001 1강 "What is Computation?"(영어, 43분)입니다. 그중 6–13번 구간(05:18–21:47)을 다뤘습니다.
+MIT OCW 6.0001의 영어 강의 *What is Computation?* 중 05:18–21:47을 대상으로, Claude Code와 Codex에서 각각 한국어 노트를 만들었습니다. 두 실행은 같은 전사와 자동 정렬에서 시작했습니다.
 
-새로 띄운 Claude Code 에이전트가 이 프로젝트의 MCP 도구(`lecture-study`)만 써서 한국어 공부 노트를 만들었습니다.
-- 에이전트가 받은 것은 짧은 요청 하나와 서버의 도구 설명뿐입니다. 저장소 파일을 읽거나 고칠 권한은 없었습니다.
-- 사람은 중간에 개입하지 않았습니다.
+[**강의 영상 · 05:18부터**](https://www.youtube.com/watch?v=nykOeWgQcHM&t=318s) · [**강의 슬라이드 PDF · 8쪽부터**](https://ocw.mit.edu/courses/6-0001-introduction-to-computer-science-and-programming-in-python-fall-2016/e921a690079369751bcce3e34da6c6ee_MIT6_0001F16_Lec1.pdf#page=8)
 
-| 파일 | 내용 |
-|---|---|
-| [study_notes.md](study_notes.md) | 에이전트가 쓴 노트 |
-| [trace.jsonl](trace.jsonl) | 서버가 기록한 도구 호출 44번. 인자, 받은 경고, 결과 요약이 들어 있습니다 |
-| [agent_messages.md](agent_messages.md) | 에이전트가 호출 사이에 쓴 말과 마지막 보고 |
+| | 완성 노트 | 서버의 도구 호출 기록 | 에이전트 메시지 |
+| --- | --- | --- | --- |
+| Claude Code | [노트](study_notes.md) | [44회](trace.jsonl) | [메시지](agent_messages.md) |
+| Codex | [노트](codex/study_notes.md) | [76회](codex/trace.jsonl) | [메시지](codex/agent_messages.md) |
 
-노트의 표시는 서버의 검사기가 붙인 것입니다.
-- 문장마다 `근거`(인용한 원문)가 붙습니다.
-- `{결정|원문: 들린 말}`은 문맥으로 정한 말입니다.
-- `[보충: …]`은 강의자가 하지 않은 설명입니다.
-- 각 구간 아래에 원문 층(고치지 않은 Whisper 전사)이 접혀 있습니다.
+노트의 `근거`에는 전사에서 가져온 인용문이 들어갑니다. `{결정|원문: 들린 말}`은 문맥으로 해석한 부분, `[보충: …]`은 에이전트가 덧붙인 설명입니다. 각 구간 아래에서 원래 Whisper 전사도 펼쳐 볼 수 있습니다.
 
-## 결과
+## 슬라이드 정렬 결과
 
-**슬라이드 정렬 (사람이 검증한 정답과 비교)**
+약 20초씩 나눈 45개 조각의 슬라이드 번호를, 영상 프레임으로 검증한 [기준 라벨](../../data.md#슬라이드-정렬에-쓴-정답)과 비교했습니다. 두 에이전트는 평가용 라벨을 받지 않았습니다.
 
-정답은 `data/gold/` 라벨입니다. 사람 자막으로 만들고 영상 프레임과 대조해 검증했습니다. 에이전트는 이 정답을 보지 못했습니다.
+| | 올바른 슬라이드에 연결된 조각 |
+| --- | --- |
+| 자동 정렬 | 32/45 (71.1%) |
+| Claude Code 수정 후 | **43/45 (95.6%)** |
+| Codex 수정 후 | **43/45 (95.6%)** |
 
-| 20초 조각 45개 | 맞음 |
-|---|---|
-| 자동 정렬 | 32 (71.1%) |
-| 에이전트가 고친 뒤 | **43 (95.6%)** |
+두 실행 모두 11개 조각의 정렬을 바로잡았고, 맞던 조각을 틀리게 바꾸지 않았습니다(McNemar 정확 검정, p < 0.001). 예를 들어 06:53부터 교수님이 컴퓨터가 하는 일을 설명하기 시작하는 지점에서 구간을 나눴습니다.
 
-- 에이전트는 11조각을 고쳤고, 맞던 조각을 틀리게 만든 경우는 없었습니다(McNemar 정확 검정 p < 0.001).
-- 고친 방식은 모두 "슬라이드 경계가 구간 중간에 있다"였습니다. 구간 4개를 말이 바뀌는 지점에서 나눴습니다. 예를 들어 "what does a computer do?"는 06:53부터입니다.
-- 채점: `python scripts/score_demo_alignment.py`
+<a id="같은-요청을-gptcodex로-모델-비교"></a>
 
-**에이전트의 행동** (`trace.jsonl`)
-- 도구 호출 44번: 구간 읽기 8, 다시 듣기 7, 슬라이드 수정 8, 저장 15, 문장 고치기 3.
-- 처음 저장에서 경고 7건을 받아 모두 고쳤습니다. 내용은 원문에 없는 숫자 표기, 끊긴 문장을 끝맺은 것, 결정 표기가 문장과 다른 것이었습니다. 마지막 경고는 0건입니다.
-- 사람이 직접 들어야 할 곳을 시각과 함께 5곳 넘겼습니다(`agent_messages.md` 끝).
-  - 예: 튜링의 기본 연산은 다시 들어도 "read right"로 들렸습니다. 에이전트는 "read, write"로 정하고, 그것이 결정이라고 표시했습니다.
-- 4.5분, 46턴, API 요금 환산 2.77달러.
+## Claude Code와 Codex 비교
 
-## 같은 요청을 GPT(Codex)로 (모델 비교)
-MCP는 모델을 가리지 않으므로, 같은 출발점에서 같은 요청을 OpenAI Codex CLI(gpt-6.2-sol, reasoning high)로 돌렸습니다.
-출발점은 같은 전사와 같은 자동 정렬을 새로 복사한 작업 폴더입니다.
-Codex 쪽 결과는 [codex/](codex/)에 있습니다(`scripts/run_demo_codex.sh`, 비교: `scripts/compare_demo_runs.py`).
-Claude 쪽은 Claude Code CLI 기본 모델(claude-fable-5-2)이었습니다.
+Claude Code는 `claude-fable-5-2`, Codex는 `gpt-6.2-sol`(reasoning high)을 사용했습니다. 강의 한 편에서 각 모델을 한 번씩 실행한 결과입니다.
 
-| | Claude Code | Codex (GPT) |
-|---|---|---|
-| 정렬 (영상 검증 정답, 45조각) | 71.1% → **95.6%** (고침 11, 망침 0) | 71.1% → **95.6%** (고침 11, 망침 0) |
-| 나눈 지점 | 06:53, 12:30, 19:52, 20:28 | 06:53, 12:41, 19:52, 20:28 |
-| 도구 호출 / 다시 듣기 | 44 / 7 | 76 / 15 |
-| 프로젝트 도구 밖의 도구 | 없음 (도구 설명 불러오기 1번) | 없음 |
-| 문장 수 / 평균 길이 | 118 / 48자 | 66 / 53자 |
-| 원문 중 근거로 인용된 비율 | 91% | 94% |
-| 문맥으로 정한 말 / [보충] | 2 / 22 | 12 / 4 |
-| 첫 저장 경고 → 남은 경고 | 6 → 0 | 8 → 0 |
-| 걸린 시간 | 4.2분 | 5.5분 |
+| 항목 | Claude Code | Codex |
+| --- | --- | --- |
+| 구간을 나눈 시각 | 06:53, 12:30, 19:52, 20:28 | 06:53, 12:41, 19:52, 20:28 |
+| 다시 듣기 | 7회 | 15회 |
+| 문장 수 / 평균 길이 | 118개 / 48자 | 66개 / 53자 |
+| 원문이 근거로 인용된 비율 | 91% | 94% |
+| 문맥 판단 / 보충 설명 | 2개 / 22개 | 12개 / 4개 |
+| 구간별 첫 저장 → 마지막 저장 경고 합계 | 6 → 0 | 8 → 0 |
+| 첫 MCP 호출부터 마지막 호출까지 | 4.2분 | 5.5분 |
 
-- **슬라이드 정렬 판단은 두 모델이 같았습니다.** 같은 네 곳에서 구간을 나눴고, 결과 정확도도 같습니다.
-  점수를 만든 것이 특정 모델보다 도구와 검사 구조에 가깝다는 근거입니다. 다만 강의 하나, 실행 한 번입니다.
-- **노트 쓰는 방식은 달랐습니다.**
-  - Codex는 더 많이 다시 듣고, 더 많은 말을 "문맥으로 정함"으로 표시했습니다. 문장은 더 적고 길게 썼습니다.
-  - Claude는 문장을 잘게 나누고, 슬라이드 내용 같은 덧붙임을 `[보충]`으로 많이 달았습니다.
-  - 원문 중 근거로 인용된 비율은 비슷해서, 어느 쪽도 내용을 크게 빼먹지는 않았습니다. 문장이 맞는지는 판정하지 않았습니다.
-- **첫 Codex 실행은 비교에서 뺐습니다.**
-  - 웹 검색 설정만 끈 상태였는데, Codex의 내장 앱 서버(`codex_apps`)로 웹을 검색해 MIT 공식 전사를 읽었습니다.
-  - 공식 전사는 채점 정답을 만들 때 쓴 사람 자막과 같은 자료라, 그 실행은 정답을 본 셈입니다.
-  - 내장 앱·브라우저·플러그인을 모두 끄고 다시 돌렸습니다.
-  - `compare_demo_runs.py`는 이제 에이전트가 프로젝트 도구 밖에서 쓴 도구를 세어, 이런 실행을 걸러 냅니다.
+슬라이드 정렬 점수는 같았고, 나눈 시각은 한 곳에서 11초 차이가 났습니다. Codex는 더 많이 다시 들었고 문맥으로 판단한 말도 더 많이 표시했습니다. Claude Code는 문장을 더 잘게 나누고 보충 설명을 더 자주 달았습니다. Claude Code는 사람이 직접 들어야 할 시각도 5곳 남겼습니다.
 
-## 확인하지 않은 것
-- **노트 문장이 강의자의 말과 맞는지는 사람이 판정하지 않았습니다.** 문장마다 근거 인용과 원문 층이 있어 읽는 사람이 바로 대조할 수 있습니다.
-  같은 도구로 만든 한국어 강의 노트는 사람 판정에서 31문장 중 30개가 맞았습니다([D7](../../decisions.md)).
-- **실행은 모델마다 한 번입니다.** 같은 요청이라도 에이전트가 다르게 할 수 있습니다.
-- **이 영어 강의는 소리가 깨끗하고 슬라이드와 말의 언어가 같습니다.**
-  - 휴대폰으로 녹음한 한국어 강의(슬라이드는 영어)에서는 같은 일이 훨씬 어려웠습니다.
-  - 그 강의를 사람이 판정한 표본에서는 에이전트가 고친 뒤가 약 70%였고, 불일치 구간에서 에이전트가 맞은 적이 없었습니다([align_cross](../../results/align_cross.md)).
+<details>
+<summary>실행 조건과 로그</summary>
 
-## 이 데모로 찾아 고친 것
-**나눈 구간의 제목 표시**: 구간을 나눈 뒤 슬라이드가 그대로인 쪽에도 "슬라이드 정렬 수정" 표시가 붙고, 다른 쪽의 이유가 적혀 있었습니다.
-이제 자동 정렬과 슬라이드가 다를 때만 붙입니다. 나눈 기록은 모두 노트 끝 표에 남습니다.
+- 처음 Codex를 실행했을 때 내장 앱 검색을 통해 MIT의 공식 전사를 읽었습니다. 그 전사는 정답에 사용한 자막과 같은 자료여서 해당 실행은 제외했습니다. 내장 앱·브라우저·플러그인을 끈 뒤 실행한 결과가 위 표입니다.
+- 비교에 포함한 기록에서 Claude Code는 도구 설명을 불러오는 호출 1회를 사용했습니다. 자료 검색과 노트 작성에는 두 실행 모두 `lecture-study` 도구를 썼습니다. [비교 스크립트](../../../scripts/compare_demo_runs.py)는 외부 도구 호출 횟수를 실행별로 표시합니다.
+- Claude Code의 전체 실행 기록에는 46턴, 4.5분, API 요금 환산 2.77달러로 남았습니다. 표의 시간은 서버의 첫 호출과 마지막 호출 사이만 집계했습니다.
+- 이 데모의 채점 대상은 슬라이드 정렬입니다. 노트 문장의 정확도는 별도로 판정하지 않았습니다. 원문 인용 비율은 어느 정도의 원문이 인용에 포함됐는지 보여 줍니다. [한국어 실제 수업의 사람 검수](../../decisions.md#실제-수업-검수)는 별도 실험입니다.
 
-## 다시 돌리기
+</details>
+
+<a id="다시-돌리기"></a>
+
+## 다시 실행하기
+
+[설치](../../../README.md#1-설치)를 마친 뒤 저장소 루트의 Windows Git Bash에서 실행합니다. 두 CLI에 로그인되어 있어야 합니다. 실행마다 새 작업 폴더를 만들고 두 에이전트에 같은 전사를 사용합니다.
+
 ```bash
+source .venv/Scripts/activate
 python scripts/fetch_ocw.py --lectures 1
-python -m lsa.cli prepare --audio data/raw/ocw-6.0001/lec01/video.mp4 \
-    --slides data/raw/ocw-6.0001/lec01/slides.pdf --workdir data/work/demo/lec01
-bash scripts/run_demo.sh                      # Claude Code CLI 로그인 필요
-python scripts/score_demo_alignment.py
-python scripts/publish_demo.py                # 로컬 경로와 수강생 이름을 지우고 여기로 복사
+
+mkdir -p data/work/demo
+run_dir=$(mktemp -d data/work/demo/run-XXXXXX)
+claude_dir="$run_dir/claude"
+codex_dir="$run_dir/codex"
+lecture=data/raw/ocw-6.0001/lec01
+
+python -m lsa.cli prepare --audio "$lecture/video.mp4" --slides "$lecture/slides.pdf" \
+  --workdir "$claude_dir" --language en --model large-v3
+mkdir -p "$codex_dir"
+cp "$claude_dir/transcript.json" "$codex_dir/transcript.json"
+python -m lsa.cli prepare --audio "$lecture/video.mp4" --slides "$lecture/slides.pdf" \
+  --workdir "$codex_dir" --language en --model large-v3
+
+bash scripts/run_demo.sh "$claude_dir"
+bash scripts/run_demo_codex.sh "$codex_dir"
+python scripts/compare_demo_runs.py "Claude=$claude_dir" "Codex=$codex_dir"
 ```
 
+각 실행 폴더의 `study_notes.md`와 `trace.jsonl`에서 결과를 확인할 수 있습니다.
+
 ## 출처와 라이선스
-- 강의, 슬라이드, 자막: Ana Bell, Eric Grimson, John Guttag. *6.0001 Introduction to Computer Science and Programming in Python*, Fall 2016.
-  MIT OpenCourseWare, https://ocw.mit.edu, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-- 이 폴더의 노트와 기록은 그 강의에서 나온 2차 저작물이라 같은 CC BY-NC-SA 4.0으로 공개합니다.
-- 강의 중 이름이 불린 수강생은 `[수강생 이름]`으로 바꿨습니다.
+
+Ana Bell, Eric Grimson, John Guttag의 [6.0001 Introduction to Computer Science and Programming in Python, Fall 2016](https://ocw.mit.edu/courses/6-0001-introduction-to-computer-science-and-programming-in-python-fall-2016/) 강의 자료를 사용했습니다. 이 폴더의 노트와 공개 기록에는 강의 자료와 같은 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)을 적용했습니다. 강의 중 불린 수강생 이름은 `[수강생 이름]`으로 표시했습니다.

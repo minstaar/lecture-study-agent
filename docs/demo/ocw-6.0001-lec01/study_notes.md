@@ -1,6 +1,9 @@
 # 학습 노트
 
-- 녹음: `video.mp4`
+MIT OCW 6.0001 1강 *What is Computation?*의 05:18–21:47 구간입니다.
+
+[**강의 영상 · 05:18부터**](https://www.youtube.com/watch?v=nykOeWgQcHM&t=318s) · [**강의 슬라이드 PDF · 8쪽부터**](https://ocw.mit.edu/courses/6-0001-introduction-to-computer-science-and-programming-in-python-fall-2016/e921a690079369751bcce3e34da6c6ee_MIT6_0001F16_Lec1.pdf#page=8)
+
 - 표기: `{결정|원문: 들린 말}` 문맥으로 정한 말 · `⟪…⟫` 원문·다시 듣기에 없는 말 · `[보충: …]` 강의자가 하지 않은 설명
 
 ## [05:18–06:53] 슬라이드 8: TOPICS (슬라이드 정렬 수정: 자동 정렬은 9, 이유: 05:18–06:53은 과목의 세 주제 중 둘째(읽기 좋은 코드)와 셋째(프로그램·알고리즘 비교)를 설명하므로 TOPICS(슬라이드 8)에 해당한다. "what does a computer do?"는 06:53에야 시작한다.)

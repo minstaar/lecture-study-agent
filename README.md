@@ -1,179 +1,81 @@
 # Lecture Study Agent
 
-강의 녹음과 강의자료로 **AI 에이전트가 근거가 붙은 공부 노트를 만들게 하는 MCP 도구**입니다.
-- 전사, 슬라이드 정렬, 다시 듣기는 PC 안에서 돕니다.
-- 에이전트(Claude Code, Codex 등)는 판단만 합니다. 어디를 다시 들을지, 슬라이드가 맞는지, 어떻게 설명할지를 정합니다.
-- 노트를 저장할 때마다 도구가 원문과 대조해 검사합니다. 근거 없는 말, 끊긴 문장을 지어 끝맺은 것, 문맥으로 추측한 말이 노트에 표시됩니다.
+**강의 오디오와 슬라이드를 연결해 원문 인용과 시간 표시가 있는 학습 노트를 만듭니다.** Claude Code나 Codex는 이 프로젝트의 로컬 MCP 서버에 연결해 강의 구간을 읽고 노트를 작성합니다.
 
-```
-- `20:40` 여섯 개의 기본 연산은 왼쪽으로 이동, 오른쪽으로 이동, {읽기, 쓰기|원문: read right}, 스캔, 아무것도 하지 않기이다.
-  - 근거: “And the six primitives are move left, move right, read right, scan, and do nothing.”
-```
-위 예시는 공개 데모 노트([전체](docs/demo/ocw-6.0001-lec01/study_notes.md))의 한 줄입니다.
-- 영어 강의를 한국어로 설명하고, 문장마다 강의자가 실제로 한 말을 인용합니다.
-- 녹음을 다시 들어도 "read right"로 들리는 곳은 문맥으로 "읽기, 쓰기"라고 정하고, 그것이 추측임을 표시했습니다.
+한 학기 동안 클로바노트 전사본으로 복습했습니다. 전사본에는 *convolution*이 ‘칸볼루션’으로 적히기도 했고, 설명이 어느 슬라이드에 나오는지 찾으려다 녹음을 다시 돌려 듣곤 했습니다. 전사와 슬라이드를 시간순으로 묶고, 노트에서 원래 발언으로 바로 돌아갈 수 있게 만들었습니다. [프로젝트를 시작한 이유](docs/motivation.md)
 
-시작은 한 학기 동안 클로바노트 전사본으로 공부하며 겪은 문제였습니다([동기](docs/motivation.md)). "칸볼루션" 같은 음차, 진도 오판, 그럴듯하지만 틀린 문장이 있었습니다.
-
-## 결과
-
-| 무엇을 | 어떻게 쟀나 | 결과 |
-|---|---|---|
-| 에이전트의 슬라이드 정렬 수정 (공개 강의) | MIT OCW 1강 16분, 영상 프레임으로 검증한 정답 | 자동 71.1% → 에이전트 **95.6%**. 11곳 고침, 0곳 망침 (p < 0.001) |
-| 같은 일을 다른 모델로 | 같은 요청, 같은 출발점, Claude Code와 Codex(GPT) | 둘 다 95.6%, 같은 네 곳에서 구간을 나눔 ([비교](docs/demo/ocw-6.0001-lec01/README.md#같은-요청을-gptcodex로-모델-비교)) |
-| 에이전트가 쓴 노트 (실제 수업) | 한국어 강의 휴대폰 녹음, 사람이 듣고 블라인드 판정 | 31문장 중 **30문장**이 강의자의 말과 맞음. 틀린 1문장에는 "문맥으로 정함" 표시가 붙어 있었음 |
-| 에이전트의 정렬 수정 (실제 수업) | 같은 강의, 영어 슬라이드, 사람 판정 표본 | 자동 약 48% → 약 70%. 같은 모델이 만든 정답으로 잰 93%는 부풀었음 ([결과](docs/results/align_cross.md)) |
-| 전사 (실제 수업) | 휴대폰 녹음 12.9분, 사람이 받아 적은 용어 139개 | 용어 재현율 클로바노트 33.8% → 로컬 Whisper **84.2%** ([결과](docs/results/real_lecture.md)) |
-| 자동 정렬 (공개 강의) | OCW 3개 강의 142분, 영상으로 검증한 정답 | 76.4%, 앞뒤 1장 허용 97.4% ([결과](docs/results/align.md)) |
-
-**공개 데모**: [docs/demo/ocw-6.0001-lec01](docs/demo/ocw-6.0001-lec01/README.md)
-- 새로 띄운 에이전트가 이 도구만으로 노트를 만든 결과물입니다. 서버가 기록한 도구 호출 44번과 에이전트의 메시지가 함께 있습니다.
-- 에이전트는 다시 듣기를 7번 했고, 저장 경고를 받으면 고쳐 다시 저장했습니다. 사람이 직접 들어야 할 곳 5곳은 시각과 함께 넘겼습니다.
-
-**잘 안 된 것**
-- 휴대폰으로 녹음한 한국어 강의에서는 정렬 수정이 약했습니다. 사람 판정 표본의 불일치 5곳에서 에이전트가 맞은 곳은 없었습니다. 표본도 작습니다.
-- 슬라이드를 근거로 용어를 교정하자는 처음 가설은 확인되지 않았습니다. 가장 큰 개선은 전사 모델을 바꾼 데서 나왔습니다.
-
-## 구조
-
-```
-녹음 + 강의자료 PDF
-  └─ prepare (로컬): Whisper 전사, 반복 루프 복구, 슬라이드 정렬(TF-IDF 또는 다국어 임베딩 + 단조 경로 DP)
-       └─ MCP 서버 lecture-study ── 에이전트 (Claude Code, Codex, ...)
-            ├─ 읽기: list_sections, get_section, search_slides
-            ├─ 확인: listen_again (그 시간대만 다시 전사)
-            ├─ 고치기: set_section_slide (이유와 원래 정렬을 기록)
-            └─ 쓰기: save_explanation, revise_sentence → 원문 대비 검사 → 경고 → 에이전트가 고침
-                 └─ export_notes: 설명 층(추적 표시) + 원문 층(Whisper 그대로)
+```text
+20:40  기본 연산에는 왼쪽·오른쪽으로 이동하기, {읽기·쓰기|원문: read right} 등이 있다.
+근거   “And the six primitives are move left, move right, read right, scan, and do nothing.”
 ```
 
-| 도구 | 하는 일 |
-|---|---|
-| `open_lecture`, `list_sections` | 준비된 강의 열기, 슬라이드별 구간 목록 (확신도 낮은 단어 수 포함) |
-| `get_section` | 구간의 원문 층(시각, 확신도 낮은 단어 `⟨ ⟩`, 전사가 30초 이상 빈 곳)과 슬라이드 텍스트 |
-| `listen_again` | 그 시간대를 힌트 없이 다시 전사 (로컬) |
-| `search_slides` | 강의자료에서 용어 찾기 (철자·표기 확인용) |
-| `set_section_slide` | 자동 정렬이 틀린 구간의 슬라이드를 근거와 함께 고치기 (구간 나누기 가능) |
-| `save_explanation` | 설명 저장과 검사: 근거 없는 단어(영어·한국어), 문장마다 근거 인용, 끊긴 문장 완성, 원문에 없는 결정 |
-| `revise_sentence` | 한 문장만 고치고 구간 전체를 다시 검사 |
-| `export_notes` | 설명(추적 표시 포함)과 원문 층을 나란히 담은 `study_notes.md` |
+MIT 공개 강의 노트의 한 문장을 줄인 예시입니다. 다시 들어도 `read right`로 들리는 곳은 문맥상 `read, write`로 해석하고, 원문을 함께 남겼습니다.
 
-모든 도구 호출은 작업 폴더의 `trace.jsonl`에 남습니다. 무엇을 다시 들었는지, 어떤 경고를 받고 어떻게 고쳤는지를 나중에 확인할 수 있습니다.
+[**완성 노트 보기**](docs/demo/ocw-6.0001-lec01/study_notes.md) · [공개 데모](docs/demo/ocw-6.0001-lec01/README.md) · [빠른 시작](#빠른-시작)
 
-## AI를 어디에 넣었고, 어떻게 통제했나
+## 빠른 시작
 
-| 단계 | 결정 | 근거 |
-|---|---|---|
-| 전사 | 로컬 Whisper large-v3, 힌트 없음 | 슬라이드 용어 힌트는 두 환경 모두에서 해로웠습니다. 깨끗한 음성에서는 문장이 빠졌고, 휴대폰 녹음에서는 없는 문장을 지어냈습니다(D1, D3). 녹음은 PC 밖으로 나가지 않습니다 |
-| 슬라이드 정렬 | LLM이 아닌 검색 + 단조 경로 DP. 말과 슬라이드의 언어가 다르면 다국어 임베딩. 남은 오류는 에이전트가 근거를 들어 수정 | 결정적이고 측정할 수 있습니다. 에이전트에게 통째로 맡기면 강의마다 전체를 읽어야 하고, 매번 결과가 달라 잴 수 없습니다(D7) |
-| 판단 | 에이전트가 MCP 도구로 판단합니다 | 작은 로컬 모델에게 맡겼을 때는 특정 오류를 막는 규칙이 쌓였고, 평가 데이터에 맞춘 과적합이었습니다. 그 규칙을 모두 지웠습니다(D6) |
-| 검증 | 도구 안의 일반 원리(diff, 근거 없는 단어, 근거 인용, 끊긴 문장)로 검사합니다. 표시는 코드가 붙이고 모델은 붙이지 않습니다 | 판단을 그대로 적용했을 때 75곳이 조용히 바뀌었고, 용어 4개를 고치는 동안 4개를 망가뜨렸습니다(D4) |
-| 원문 | 원문 층은 절대 바뀌지 않습니다. 설명 층만 에이전트가 씁니다 | 원문이 남아 있어야 설명을 확인할 수 있습니다(D5) |
-| 데이터 | 실제 수업 녹음, 전사본, 강의자료는 저장소에 올리지 않습니다 | 공개하는 것은 집계 수치와 용어 단위 예시, 공개 강의(OCW)의 결과물뿐입니다 |
+먼저 PC에서 녹음을 전사하고 PDF와 연결합니다. 그다음 Claude Code나 Codex에서 준비된 강의를 열어 공부합니다.
 
-## 평가를 믿을 수 있게 한 장치
-- **사전 등록**: 질문, 조건, 표본 추출(시드 고정), 지표, 통계 검정을 결과를 보기 전에 커밋했습니다. 이후 바꾼 것은 모두 [변경 기록](docs/eval_protocol_real.md#변경-기록)에 남겼습니다.
-- **개발과 평가 분리**: 프롬프트, 규칙, 가중치는 개발 데이터(다른 회차 녹음, OCW)로만 정하고, 코드를 고정한 뒤 평가 데이터에 한 번 돌렸습니다.
-- **사람이 만든 정답**
-  - 실제 수업 정답은 녹음을 직접 듣고 받아 적었습니다.
-  - 공개 강의의 정렬 정답은 영상 프레임 1,105개와 대조해 검증했습니다.
-  - 에이전트의 결과는 녹음을 들은 사람이 블라인드로 판정했습니다. 후보 순서는 섞고, 누가 낸 답인지는 숨겼습니다([검수 결과](docs/results/align_cross.md#사람-검수-블라인드)).
-- **같은 모델이 출제하고 채점하지 않게**
-  - Claude가 만든 정답으로 잰 93%를 사람 판정으로 다시 재니 약 70%였습니다. 이 차이를 그대로 공개했습니다.
-  - 모델 비교에서 정답의 원자료(공식 전사)를 웹에서 찾아본 실행이 하나 있었습니다. 그 실행은 비교에서 빼고, 이런 실행을 자동으로 걸러 내게 했습니다.
-- **재현**: 새 폴더에 복제해 새 가상환경에 설치하면 공개 수치가 같게 나옵니다([재현 확인](docs/results/reproduce.md)).
-- **알려진 편향을 숨기지 않음**
-  - 실제 수업 정답 일부는 Whisper 초안을 사람이 고친 것이라 Whisper 수치가 유리할 수 있습니다.
-  - 문맥으로만 정할 수 있는 자리는 [민감도 분석](docs/results/real_lecture.context.md)으로 따로 계산했습니다.
+Git과 Python, 로그인한 Claude Code 또는 Codex CLI가 필요합니다. Windows 11과 Python 3.13에서 설치를 확인했습니다.
 
-## 사용 방법
+### 1. 설치
 
-```bash
-# 1) 한 번만: 전사와 슬라이드 정렬 (GPU로 72분 강의 약 4분. GPU가 없으면 CPU로 1–2시간,
-#    --model large-v3-turbo는 약 30분. 측정: docs/results/reproduce.md)
-python -m lsa.cli prepare --audio 강의.m4a --slides 14장.pdf 15장.pdf --workdir data/private/my_lecture
-#    한국어 강의: --language ko (영어 슬라이드여도 됩니다. 언어가 다르면 다국어 임베딩으로 정렬)
+PowerShell에서 실행합니다.
 
-# 2) 이 폴더에서 Claude Code(.mcp.json)나 Codex(.codex/config.toml)를 열면 lecture-study 서버를 쓸 수 있습니다
-#    예: "data/private/my_lecture 강의를 열고 5번 구간부터 같이 공부하자"
-
-# 3) 노트 내보내기 (에이전트가 export_notes를 호출해도 됩니다)
-python -m lsa.cli export --workdir data/private/my_lecture
+```powershell
+git clone https://github.com/minstaar/lecture-study-agent.git
+cd lecture-study-agent
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -e .
 ```
 
-녹음과 전사, 다시 듣기는 PC 안에서 돌지만, 도구가 돌려준 텍스트는 에이전트 모델에게 전달됩니다.
+### 2. 녹음과 PDF 준비하기
 
-## 개발 과정
+파일 탐색기에서 [`scripts/prepare-lecture.cmd`](scripts/prepare-lecture.cmd)를 두 번 클릭하고 녹음 파일 하나와 PDF를 고르세요. **강의 언어는 녹음에서 들리는 언어**입니다. 강의가 한국어이고 PDF가 영어라면 `ko`를 입력합니다. PDF가 여러 개라면 파일명 순으로 읽습니다. `01_강의.pdf`, `02_강의.pdf`처럼 번호를 붙이면 순서를 정할 수 있습니다.
 
-설계를 바꾼 지점과 근거는 [docs/decisions.md](docs/decisions.md)(D1–D7)에 있습니다.
+이 단계에서는 녹음을 텍스트로 바꾸고, 각 구간을 해당 슬라이드에 연결합니다. 준비가 끝나면 작업 폴더에 전사(`transcript.json`)와 슬라이드 정보(`lecture.json`)가 저장됩니다. 실행 창에 표시된 작업 폴더를 다음 단계에서 사용합니다.
 
-1. **전사본 용어 교정 (D1–D3)**: 슬라이드를 주고 로컬 LLM(qwen3:8b)이 클로바노트 전사본을 교정하게 했습니다. 실제 수업 녹음으로 사전 등록 평가를 했습니다.
+Whisper는 NVIDIA GPU를 쓸 수 있으면 `large-v3`를, CPU에서는 `large-v3-turbo`를 사용합니다. 실행 창에서 선택된 장치와 작업 폴더를 확인할 수 있습니다. 처음 쓰는 모델은 실행 중에 내려받습니다.
 
-   | 조건 | 용어 재현율 | 문장 전체 WER |
-   |---|---|---|
-   | 클로바노트 (원래 쓰던 방식) | 33.8% | 50.2% |
-   | + 로컬 LLM 교정, 슬라이드 없음 | 39.6% | 48.4% |
-   | + 로컬 LLM 교정, 정렬된 슬라이드 | 40.3% | 48.5% |
-   | + 에이전트 (슬라이드 재검색) | 38.1% | 49.4% |
-   | **Whisper large-v3 (로컬)** | **84.2%** | **16.3%** |
-   | Whisper large-v3 + 슬라이드 용어 힌트 | 81.3% | 28.0% |
+<details>
+<summary>경로와 모델을 직접 지정하려면</summary>
 
-   - 주 가설(슬라이드를 주면 용어 오류가 더 줄어든다)은 확인되지 않았습니다(McNemar p = 1.0).
-   - 클로바노트 용어 오류의 57%가 아예 빠진 말이라, 텍스트 교정으로는 되살릴 수 없었습니다.
-   - 가장 큰 개선은 전사 모델을 바꾼 것이었습니다.
-   - 사람도 소리만으로는 정할 수 없는 자리(θ, φ 같은 수식 기호)가 있었습니다.
-2. **검수 보조 에이전트 (D4)**: 애매한 구간을 찾아 다시 듣고 고치거나 사람에게 넘기게 했습니다([결과](docs/results/review_agent.md)).
-   - 규칙보다 문제 구간을 더 잡았습니다(79% 대 71%).
-   - 안전장치를 끄면 문제 구간 재현율이 24%로 떨어졌습니다.
-   - 그래서 판단은 맡기되, 원문을 바꾸는 행동에는 근거를 요구하는 구조로 정했습니다.
-3. **설명 층 (D5)**: 원문 층과 설명 층을 나누고, 추적 표시를 코드가 붙이게 했습니다.
-   - 첫 판은 끊긴 문장을 모델이 스스로 완성했습니다.
-   - 고친 판은 처음 보는 구간에서 근거 없는 주장이 13조각 중 0이었습니다([결과](docs/results/explanation_layer_v3.md), 판정자가 Claude라 잠정).
-4. **MCP 도구로 전환 (D6)**: 작은 로컬 모델용 땜질 규칙을 지우고, 판단은 에이전트에게, 검증은 일반 원리로 옮겼습니다.
-   - 첫 실사용에서 에이전트가 검사기 버그 3개를 찾았습니다.
-   - 검사기를 피하려고 설명의 단어를 바꾸는 행동도 나왔습니다.
-5. **한국어 강의와 사람 검수 (D7)**: 영어 슬라이드로 진행한 한국어 수업을 시험했습니다.
-   - 다국어 임베딩 정렬과 에이전트의 슬라이드 수정을 더했습니다.
-   - Whisper가 6분 반을 "수고하셨습니다"로 덮은 반복 루프를 복구했습니다.
-   - 사람 블라인드 검수로 수치를 다시 쟀습니다.
-6. **재현 확인, 공개 데모, 모델 비교**
-   - 깨끗한 설치로 수치를 재현했습니다.
-   - 공개 강의에서 Claude와 GPT 에이전트를 같은 조건으로 돌렸습니다.
-
-## 개발 방식: Claude Code와의 역할 분담
-이 저장소의 코드와 실험 실행은 Claude Code와 함께 했습니다. 커밋에 `Co-Authored-By: Claude`가 붙어 있습니다.
-- **사람이 한 일**
-  - 문제 정의(한 학기 실사용 경험)
-  - "깨끗한 OCW 결과가 실제 휴대폰 녹음에도 맞는가"라는 문제 제기
-  - 통계 검정으로 가자는 결정과 수업 자료를 밖으로 보내지 않는 결정
-  - 에이전트 행동 범위 결정
-  - **정답 작성(녹음을 직접 듣고 받아 적기)과 블라인드 검수**
-- **Claude Code가 한 일**: 구현, 실험 실행, 결과 정리, 평가 설계 초안.
-- 검증은 사람이 만든 정답과 사전 등록한 통계 검정으로 했습니다. AI가 낸 수치를 그대로 쓰지 않았습니다.
-
-## 실행과 재현
-
-```bash
-python -m venv .venv                          # GPU용 PyTorch를 이미 설치했다면 --system-site-packages
-.venv/Scripts/python -m pip install -r requirements.txt -e .
-.venv/Scripts/python -m pytest
-# 새 폴더에 복제해 이 순서대로 설치한 재현 확인: docs/results/reproduce.md
-
-# 공개 벤치마크 (MIT OCW 6.0001)
-python scripts/fetch_ocw.py --lectures 1 6 10      # 원자료 내려받기 (약 340MB)
-python scripts/build_reference.py                  # 정답 전사와 슬라이드 텍스트
-python scripts/visual_check.py                     # 영상 프레임으로 정렬 라벨 검증
-python scripts/run_stt.py && python scripts/eval_stt.py
-python scripts/eval_align.py
-
-# 공개 데모 (docs/demo/ocw-6.0001-lec01/README.md)
-bash scripts/run_demo.sh                           # Claude Code
-bash scripts/run_demo_codex.sh                     # Codex (GPT)
-python scripts/compare_demo_runs.py Claude=data/work/demo/lec01 Codex=data/work/demo/lec01_codex
-
-# 실제 수업 녹음 (자료는 각자 준비, 로컬 Ollama + qwen3:8b 필요)
-python scripts/make_real_worksheet.py --audio REC.m4a --clova CLOVA.txt --slides A.pdf B.pdf --out data/private/x
-python scripts/run_real_corrections.py --dir data/private/x --clova CLOVA.txt --slides A.pdf B.pdf
-python scripts/build_term_gold.py --dir data/private/x
-python scripts/eval_real.py --dir data/private/x --slides A.pdf B.pdf
+```powershell
+.\.venv\Scripts\python.exe -m lsa.cli prepare --audio "강의.m4a" --slides "01.pdf" "02.pdf" --workdir data/private/my_lecture --language ko --model large-v3
 ```
+
+</details>
+
+### 3. Claude Code나 Codex에서 노트 만들기
+
+저장소 폴더에서 `claude` 또는 `codex`를 실행하세요. 프로젝트 설정 승인이 필요하면 [Claude Code 설정](.mcp.json) 또는 [Codex 설정](.codex/config.toml)을 확인한 뒤 허용하세요. 실행 창에서 안내한 작업 폴더를 넣어 다음처럼 요청할 수 있습니다.
+
+> lecture-study 도구로 `data/private/lecture-…` 강의를 열어 줘. 5번 구간의 슬라이드가 맞는지 확인하고, 원문과 시간이 붙은 한국어 노트를 만들어 줘.
+
+노트를 내보내 달라고 하면 작업 폴더에 `study_notes.md`가 저장됩니다. 녹음 전사와 슬라이드 정렬은 PC에서 처리합니다. 에이전트가 읽는 전사와 슬라이드 텍스트는 연결된 모델로 전달됩니다.
+
+## 실험 결과
+
+공개 강의의 슬라이드 정답은 영상 프레임과 대조해 직접 검증했습니다. 실제 수업은 후보의 출처를 가리고 녹음과 슬라이드를 대조했습니다.
+
+| 확인한 항목 | 결과 |
+| --- | --- |
+| 공개 강의의 슬라이드 정렬 | MIT OCW 강의 16분을 나눈 45개 조각에서 **32/45(71.1%) → 43/45(95.6%)**. 11개를 바로잡았고 잘못 바꾼 조각은 0개였습니다. [데모와 실행 기록](docs/demo/ocw-6.0001-lec01/README.md) |
+| 실제 수업에서 만든 노트 | 한국어 수업 노트 **31문장 중 30문장**이 강의자의 말과 맞았습니다. 틀린 문장 한 곳에는 문맥으로 해석했다는 표시가 있었습니다. [검수 기록](docs/decisions.md#실제-수업-검수) |
+| 실제 수업의 슬라이드 정렬 | 한국어 녹음과 영어 슬라이드를 연결했습니다. 사람이 판정한 13개 구간을 바탕으로 강의 전체의 정확도를 자동 정렬 약 48%, 에이전트 수정 후 약 70%로 추정했습니다. [검수표](docs/results/align_cross.md#사람-검수-블라인드) |
+| 실제 수업의 용어 전사 | 휴대폰 녹음 12.9분에서 직접 받아 적은 용어 139개를 기준으로, 용어 재현율이 클로바노트 33.8%에서 Whisper 84.2%로 올랐습니다. [평가 결과](docs/results/real_lecture.md) |
+
+실제 수업에서는 모델이 만든 기준 답안과 에이전트가 고른 슬라이드가 다른 구간도 따로 검수했습니다. 사람이 판정할 수 있었던 다섯 구간 모두에서 에이전트가 고른 슬라이드는 맞지 않았습니다. 이 검수는 수업 한 편의 작은 표본입니다.
+
+슬라이드에서 용어를 찾아 전사본을 고치는 방법도 시험했습니다. 전사에서 누락된 말을 되살리는 데는 한계가 있었고, 용어 재현율은 Whisper로 전사 모델을 바꿨을 때 가장 크게 올랐습니다. [설계를 바꾼 기록](docs/decisions.md)
+
+마지막으로 같은 공개 강의를 Claude Code와 Codex에서 각각 한 번씩, 같은 전사와 자동 정렬에서 시작해 실행했습니다. 둘 다 **43/45**를 맞혔습니다. 두 실행 모두 네 곳에서 구간을 나눴고, 그중 한 경계는 11초 차이가 났습니다. [두 실행 비교](docs/demo/ocw-6.0001-lec01/README.md#claude-code와-codex-비교)
+
+## 작동 방식
+
+Claude Code나 Codex는 이 저장소의 설정을 읽어 로컬 MCP 서버(`python -m lsa.mcp_server`)를 실행합니다. 앱은 서버에 요청을 보내고, 서버가 돌려준 결과를 표준 입력·출력(`stdio`)으로 받습니다.
+
+예를 들어 에이전트가 `get_section`으로 5번 구간을 요청하면 서버는 작업 폴더에서 그 구간의 전사와 슬라이드 텍스트를 읽어 돌려줍니다. 에이전트가 설명을 작성해 `save_explanation`으로 보내면 서버가 인용이 원문에 있는지 검사하고 경고를 돌려줍니다. 노트 내보내기를 요청하면 `study_notes.md`에 저장합니다. 도구 호출과 슬라이드 수정 이유는 `trace.jsonl`에 남습니다. [서버 코드](lsa/mcp_server.py)
+
+[문서 모아보기](docs/README.md) · [설치와 재현](docs/results/reproduce.md) · [공개 데모 실행법](docs/demo/ocw-6.0001-lec01/README.md#다시-실행하기)

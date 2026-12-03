@@ -59,18 +59,18 @@ def main() -> None:
             for ref_w, got in term_mistakes(ref, hyp, terms):
                 mistakes[cond][(ref_w, got or "(빠짐)")] += 1
 
-    lines = ["# STT 기준선: 슬라이드 용어 힌트의 효과", "",
-             "정답: MIT OCW 사람 자막 (3개 강의, 142분). 지표는 `lsa/metrics.py`, 용어 집합은 `lsa/terms.py`.", "",
+    lines = ["# 공개 강의 전사 · 슬라이드 용어 힌트 비교", "",
+             "MIT OCW 강의 3편(142분)에서 Whisper에 슬라이드에 나온 용어를 힌트로 줄 때와 주지 않을 때를 비교했습니다. 사람이 작성한 자막으로 채점했습니다. [자료 설명](../data.md)", "",
              "- **WER**: 전체 단어 오류율",
-             "- **TER (Term Error Rate)**: 슬라이드에 나오는 전문용어(일상 영어에서 드문 단어)만 따로 본 오류율",
-             "- **비용어 WER**: 용어를 뺀 나머지 단어의 오류율. 힌트가 다른 단어를 망치지 않는지 확인용", "",
-             "## 전체 (3개 강의 합산)", "",
-             "| 모델 | 힌트 | WER | TER | 비용어 WER | 대체/삭제/삽입 | 처리 시간 |", "|---|---|---|---|---|---|---|"]
+             "- **TER (Term Error Rate)**: 슬라이드에 나오는 전문용어만 집계한 오류율",
+             "- **나머지 단어 오류율**: 전문용어를 빼고 계산한 단어 오류율", "",
+             "## 전체 결과", "",
+             "| 모델 | 힌트 | WER | TER | 나머지 단어 오류율 | 대체/삭제/삽입 | 처리 시간 |", "|---|---|---|---|---|---|---|"]
     for cond, t in sorted(totals.items()):
         lines.append(f"| {cond[0]} | {cond[1]} | {pct(t['word_err'] / t['words'])} | {pct(t['term_err'] / t['term_tot'])} "
                      f"({t['term_err']}/{t['term_tot']}) | {pct(t['nonterm_err'] / t['nonterm_tot'])} | "
                      f"{t['S']}/{t['D']}/{t['I']} | {t['seconds']:.0f}s |")
-    lines += ["", "## 강의별", "", "| 강의 | 모델 | 힌트 | WER | TER | 비용어 WER |", "|---|---|---|---|---|---|"]
+    lines += ["", "## 강의별", "", "| 강의 | 모델 | 힌트 | WER | TER | 나머지 단어 오류율 |", "|---|---|---|---|---|---|"]
     for lec, model, hint, s, _ in rows:
         lines.append(f"| {lec} | {model} | {hint} | {pct(s.wer)} | {pct(s.ter)} ({s.term_errors}/{s.term_total}) | {pct(s.nonterm_wer)} |")
     for cond in sorted(mistakes):
