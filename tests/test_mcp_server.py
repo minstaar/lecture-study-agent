@@ -51,3 +51,23 @@ def test_split_part_keeps_the_automatic_slide(tmp_path, monkeypatch):
     lec.explanations = {}
     md = lec.export().read_text(encoding="utf-8")
     assert "슬라이드 정렬 수정 기록" in md and "first fix" in md
+
+
+def test_tool_calls_are_traced(tmp_path, monkeypatch):
+    import json
+    from lsa import mcp_server
+    from lsa.lecture import Lecture
+    from lsa.slides import Slide
+
+    (tmp_path / "transcript.json").write_text(json.dumps({"model": "x", "language": "en", "segments": [
+        {"start": 0, "end": 5, "text": "hello", "words": [{"word": " hello", "start": 0, "end": 5, "prob": 0.9}]}]}),
+        encoding="utf-8")
+    (tmp_path / "lecture.json").write_text(json.dumps({"audio": "a.m4a", "slides": [], "duration": 5, "sections": [
+        {"id": 1, "slide": 1, "start": 0, "end": 5, "title": "A"}]}), encoding="utf-8")
+    monkeypatch.setattr("lsa.lecture._deck", lambda pdfs: [Slide(1, "A", "A"), Slide(2, "B", "B")])
+    monkeypatch.setitem(mcp_server._state, "lecture", Lecture(str(tmp_path)))
+    mcp_server.list_sections()
+    mcp_server.set_section_slide(section_id=1, slide=2, reason="talks about B")
+    recs = [json.loads(l) for l in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["tool"] for r in recs] == ["list_sections", "set_section_slide"]
+    assert recs[1]["args"]["reason"] == "talks about B" and "result" in recs[1]

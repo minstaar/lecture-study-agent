@@ -10,7 +10,10 @@ Prepare a lecture first:  python -m lsa.cli prepare --audio REC.m4a --slides A.p
 
 from __future__ import annotations
 
+import functools
+import json
 import os
+import time
 
 from mcp.server.mcpserver import MCPServer
 
@@ -54,7 +57,52 @@ def _lecture() -> Lecture:
     return _state["lecture"]
 
 
+def _summary(result) -> dict:
+    """What the agent got back, short enough to read in a trace: warnings in full, the rest as sizes."""
+    if isinstance(result, list):
+        return {"items": len(result)}
+    if not isinstance(result, dict):
+        return {"value": str(result)[:200]}
+    out = {}
+    for k, v in result.items():
+        if k in ("warnings", "path", "section", "slide", "auto_slide", "split_into", "loop_repairs"):
+            out[k] = v
+        elif isinstance(v, str):
+            out[k] = v if len(v) <= 200 else f"<{len(v)} chars> " + v[:200]
+        elif isinstance(v, (list, dict)):
+            out[k] = f"<{len(v)} items>"
+        else:
+            out[k] = v
+    return out
+
+
+def traced(fn):
+    """Append every tool call to <workdir>/trace.jsonl (time, tool, arguments, a summary of the result), so a
+    reader can see what the agent did and why: what it re-listened to, which slides it moved, which warnings
+    it was given and how it answered them."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        t0 = time.time()
+        error = None
+        try:
+            result = fn(*args, **kwargs)
+            return result
+        except Exception as e:
+            error, result = f"{type(e).__name__}: {e}", None
+            raise
+        finally:
+            lec = _state.get("lecture")
+            if lec is not None:
+                rec = {"t": round(t0, 1), "tool": fn.__name__, "args": kwargs or list(args),
+                       "seconds": round(time.time() - t0, 2)}
+                rec.update({"error": error} if error else {"result": _summary(result)})
+                with open(lec.wd / "trace.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return wrapper
+
+
 @server.tool()
+@traced
 def open_lecture(workdir: str) -> dict:
     """Open a lecture prepared with `python -m lsa.cli prepare` (transcript + slide alignment)."""
     _state["lecture"] = Lecture(workdir)
@@ -65,6 +113,7 @@ def open_lecture(workdir: str) -> dict:
 
 
 @server.tool()
+@traced
 def list_sections() -> list[dict]:
     """Sections of the lecture in time order, each aligned to one slide, with how many words were recognised
     with low confidence and whether an explanation is already saved."""
@@ -72,6 +121,7 @@ def list_sections() -> list[dict]:
 
 
 @server.tool()
+@traced
 def get_section(section_id: int) -> dict:
     """The raw transcript of one section (time marks as [mm:ss|seconds], low-confidence words in ⟨ ⟩) and the
     text of its slide. The transcript is never changed."""
@@ -79,6 +129,7 @@ def get_section(section_id: int) -> dict:
 
 
 @server.tool()
+@traced
 def listen_again(start: float, end: float) -> dict:
     """Re-transcribe the original recording between start and end (seconds), a few seconds wider, without
     hints. Use it for low-confidence words that matter. Takes a few seconds (first call loads the model)."""
@@ -86,6 +137,7 @@ def listen_again(start: float, end: float) -> dict:
 
 
 @server.tool()
+@traced
 def search_slides(query: str) -> list[dict]:
     """Find slides that mention a term (for spelling and notation). Slides help decide spelling; only the
     recording tells what was said."""
@@ -93,6 +145,7 @@ def search_slides(query: str) -> list[dict]:
 
 
 @server.tool()
+@traced
 def save_explanation(section_id: int, sentences: list[dict], decisions: list[dict] | None = None,
                      notes: list[str] | None = None) -> dict:
     """Save the explanation of a section and get its trail back.
@@ -108,6 +161,7 @@ def save_explanation(section_id: int, sentences: list[dict], decisions: list[dic
 
 
 @server.tool()
+@traced
 def set_section_slide(section_id: int, slide: int, reason: str, from_time: float | None = None) -> dict:
     """Correct which slide a section belongs to, when the transcript clearly talks about another slide (find it
     with search_slides). The automatic alignment is often off in a lecture whose language differs from the
@@ -117,6 +171,7 @@ def set_section_slide(section_id: int, slide: int, reason: str, from_time: float
 
 
 @server.tool()
+@traced
 def revise_sentence(section_id: int, index: int, text: str, source: str | None = None) -> dict:
     """Replace one saved sentence (1-based index, optionally with a new source) and re-check the whole section.
     Same result as save_explanation."""
@@ -124,6 +179,7 @@ def revise_sentence(section_id: int, index: int, text: str, source: str | None =
 
 
 @server.tool()
+@traced
 def export_notes() -> dict:
     """Write the study notes (explanations with their trail, and the untouched transcript) to study_notes.md."""
     return {"path": str(_lecture().export())}
