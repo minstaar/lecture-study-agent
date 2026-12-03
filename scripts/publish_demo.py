@@ -34,15 +34,21 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "study_notes.md").write_text(clean((wd / "study_notes.md").read_text(encoding="utf-8")), encoding="utf-8")
     (out / "trace.jsonl").write_text(clean((wd / "trace.jsonl").read_text(encoding="utf-8")), encoding="utf-8")
-    msgs = []
+    msgs, head = [], ""
     for line in (wd / "agent.jsonl").read_text(encoding="utf-8").splitlines():
         d = json.loads(line)
-        if d.get("type") == "assistant":
+        if d.get("type") == "assistant":  # Claude Code stream-json
             msgs += [c["text"] for c in d["message"]["content"] if c.get("type") == "text"]
         if d.get("type") == "result":
-            run = {k: d.get(k) for k in ("num_turns", "duration_ms", "total_cost_usd")}
-    body = ["# 에이전트가 쓴 메시지 (도구 호출 사이의 말과 마지막 보고)", "",
-            f"턴 {run['num_turns']}번, {run['duration_ms'] / 60000:.1f}분, API 비용 환산 ${run['total_cost_usd']:.2f}", ""]
+            head = (f"턴 {d['num_turns']}번, {d['duration_ms'] / 60000:.1f}분, "
+                    f"API 비용 환산 ${d['total_cost_usd']:.2f}")
+        it = d.get("item") or {}
+        if d.get("type") == "item.completed" and it.get("type") == "agent_message":  # Codex --json
+            msgs.append(it["text"])
+        if d.get("type") == "turn.completed":
+            u = d.get("usage", {})
+            head = f"입력 토큰 {u.get('input_tokens', 0):,} (캐시 {u.get('cached_input_tokens', 0):,}), 출력 토큰 {u.get('output_tokens', 0):,}"
+    body = ["# 에이전트가 쓴 메시지 (도구 호출 사이의 말과 마지막 보고)", "", head, ""]
     for m in msgs:
         body += ["---", "", m, ""]
     (out / "agent_messages.md").write_text(clean("\n".join(body)), encoding="utf-8")

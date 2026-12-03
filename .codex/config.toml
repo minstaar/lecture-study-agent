@@ -1,0 +1,6 @@
+[mcp_servers.lecture-study]
+command = ".venv/Scripts/python.exe"
+args = [
+    "-m",
+    "lsa.mcp_server",
+]
