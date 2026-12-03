@@ -32,7 +32,11 @@ def main() -> None:
         from lsa.stt import device
 
         dev, ctype = device()
-        print(f"Whisper {args.model} on {dev} ({ctype})" + (" - this can take a long time; try --model large-v3-turbo" if dev == "cpu" else ""))
+        hint = ""
+        if dev == "cpu":  # measured on a 5 min clip, 12-thread CPU: large-v3 1.8x the audio length, turbo 0.37x
+            hint = " - about twice the audio length" + ("; --model large-v3-turbo takes about a third"
+                                                       if args.model == "large-v3" else "")
+        print(f"Whisper {args.model} on {dev} ({ctype})" + hint)
         lang = None if args.language == "auto" else args.language
         meta = prepare(args.audio, args.slides, args.workdir, args.model, lang)
         print(f"prepared: {meta['duration'] / 60:.1f} min, {len(meta['sections'])} sections -> {args.workdir}")

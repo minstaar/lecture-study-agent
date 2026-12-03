@@ -78,10 +78,16 @@ def similarity(chunks: list[Chunk], slides: list[Slide], language: str | None = 
     """Word TF-IDF when speech and slides are in the same language (OCW: 76.4%, better than embeddings' 74.3%);
     multilingual embeddings when they differ (a Korean lecture on English slides shares almost no words with
     them: 37.9% -> 49.2% on the 10/15 lecture, docs/results/align_cross.md)."""
-    from lsa.lang import is_korean, vectorizer
+    from lsa.lang import is_korean
 
     if language and is_korean(language) != is_korean(slides_language(slides)):
         return embedding_similarity(chunks, slides)
+    return tfidf_similarity(chunks, slides, language)
+
+
+def tfidf_similarity(chunks: list[Chunk], slides: list[Slide], language: str | None = "en") -> np.ndarray:
+    from lsa.lang import vectorizer
+
     slide_docs = [f"{s.title} {s.title} {s.text}" for s in slides]
     vec = vectorizer(language)
     vec.fit(slide_docs + [c.text for c in chunks])

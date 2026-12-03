@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lsa.align import align, make_chunks, similarity
+from lsa.align import align, make_chunks, tfidf_similarity
 from lsa.embed import encode
 from lsa.gold import load, slide_at
 from lsa.slides import load_slides
@@ -39,7 +39,9 @@ SPREAD = 0.024  # mean per-chunk std of TF-IDF similarities over slides, OCW
 
 
 def sims(chunks, slides, language):
-    out = {"tfidf": similarity(chunks, slides, language)}
+    # tfidf_similarity, not similarity(): that now switches to embeddings when the languages differ, which made
+    # the "tfidf" row equal the embed_s row (found by the clean-install check)
+    out = {"tfidf": tfidf_similarity(chunks, slides, language)}
     e = encode([c.text for c in chunks]) @ encode([f"{s.title}. {s.text}" for s in slides]).T
     out["embed"] = e
     out["embed_s"] = SPREAD * (e - e.mean(axis=1, keepdims=True)) / (e.std(axis=1, keepdims=True) + 1e-9)

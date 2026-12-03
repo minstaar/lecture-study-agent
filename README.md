@@ -41,7 +41,8 @@
 설명을 써서 저장한다. 저장할 때마다 도구가 원문 대비 추적 검사를 하고 경고를 돌려준다. 원문 층(Whisper 전사)은 바뀌지 않는다.
 
 ```bash
-# 1) 한 번만: 전사와 슬라이드 정렬 (GPU, 72분 강의 약 4분)
+# 1) 한 번만: 전사와 슬라이드 정렬 (GPU, 72분 강의 약 4분. GPU가 없으면 CPU로 녹음 길이의 약 2배,
+#    --model large-v3-turbo는 약 1/3. 측정: docs/results/reproduce.md)
 python -m lsa.cli prepare --audio 강의.m4a --slides 14장.pdf 15장.pdf --workdir data/private/my_lecture
 #    한국어 강의: --language ko (영어 슬라이드여도 된다. 언어가 다르면 다국어 임베딩으로 정렬)
 
@@ -110,9 +111,10 @@ python -m lsa.cli export --workdir data/private/my_lecture
 ## 실행
 
 ```bash
-python -m venv --system-site-packages .venv   # GPU용 PyTorch를 이미 설치한 경우
+python -m venv .venv                          # GPU용 PyTorch를 이미 설치했다면 --system-site-packages
 .venv/Scripts/python -m pip install -r requirements.txt -e .
-python -m pytest
+.venv/Scripts/python -m pytest
+# 새 폴더에 복제해 이 순서대로 설치한 재현 확인: docs/results/reproduce.md
 
 # 공개 벤치마크 (MIT OCW 6.0001)
 python scripts/fetch_ocw.py --lectures 1 6 10      # 원자료 내려받기 (약 340MB)

@@ -58,7 +58,11 @@ def main() -> None:
     n = tot["n"]
     lines.append(f"| **합계** | {n} | {tot['ret'] / n:.1%} | **{tot['path'] / n:.1%}** | {tot['near'] / n:.1%} |")
     out = ROOT / "docs" / "results" / "align.md"
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Rewrite the table only; notes written below it by hand (after the first blank line following the table) stay.
+    old = out.read_text(encoding="utf-8").split("\n") if out.exists() else []
+    end = next((i for i, l in enumerate(old) if l.startswith("| **합계**")), None)
+    notes = old[end + 1:] if end is not None else [""]
+    out.write_text("\n".join(lines + notes).rstrip("\n") + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
