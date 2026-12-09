@@ -1,6 +1,6 @@
 [project]
 name = "lecture-study-agent"
-version = "0.1.1"
+version = "0.1.2"
 description = "Local MCP tools that let an AI agent write study notes with source quotes and time marks from a lecture recording and its slides."
 readme = "README.md"
 license = "MIT"
