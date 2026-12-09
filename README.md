@@ -81,3 +81,5 @@ Claude Code나 Codex는 이 저장소의 설정을 읽어 로컬 MCP 서버(`pyt
 예를 들어 에이전트가 `get_section`으로 5번 구간을 요청하면 서버는 작업 폴더에서 그 구간의 전사와 슬라이드 텍스트를 읽어 돌려줍니다. 에이전트가 설명을 작성해 `save_explanation`으로 보내면 서버가 인용이 원문에 있는지 검사하고 경고를 돌려줍니다. 노트 내보내기를 요청하면 `study_notes.md`에 저장합니다. 도구 호출과 슬라이드 수정 이유는 `trace.jsonl`에 남습니다. [서버 코드](lsa/mcp_server.py)
 
 [문서 모아보기](docs/README.md) · [설치와 재현](docs/results/reproduce.md) · [공개 데모 실행법](docs/demo/ocw-6.0001-lec01/README.md#다시-실행하기)
+
+코드와 프로젝트 문서는 [MIT 라이선스](LICENSE)입니다. MIT OpenCourseWare 6.0001에서 가져온 [샘플](samples/ocw-6.0001-lec01/README.md)과 [공개 데모](docs/demo/ocw-6.0001-lec01/README.md) 자료는 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)을 따릅니다.
