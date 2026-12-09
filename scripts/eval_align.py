@@ -51,7 +51,7 @@ def main() -> None:
         tot["near"] += near
         print(f"{name}: chunks {n}  retrieval-only {ret / n:.1%}  path {ok / n:.1%}  path±1 {near / n:.1%}")
     lines = ["# 슬라이드 정렬 정확도 (OCW 3개 강의)", "",
-             "MIT OCW 강의 3편의 Whisper large-v3 전사를 약 20초씩 나누고, 각 구간이 어느 슬라이드에 해당하는지 맞혔습니다. 기준은 [영상으로 대조한 정렬 라벨](../data.md#슬라이드-정렬에-쓴-정답)입니다.", "",
+             "MIT OCW 강의 3편의 Whisper large-v3 전사를 약 20초씩 나누고, 각 구간이 어느 슬라이드에 해당하는지 맞혔습니다. 기준은 [정렬 라벨](../data.md#슬라이드-정렬에-쓴-정답)입니다. Claude가 만든 초안을 화면에 슬라이드가 보이는 영상 프레임과 대조해 확인했고, 카메라만 비친 구간은 초안 그대로입니다.", "",
              "| 강의 | 구간 수 | 구간별 유사도만 | 진행 순서를 반영한 정렬 | 앞뒤 한 장 허용 |", "|---|---|---|---|---|"]
     for name, n, a, b, c in rows:
         lines.append(f"| {name} | {n} | {a:.1%} | {b:.1%} | {c:.1%} |")
