@@ -24,11 +24,13 @@ Git과 Python, 로그인한 Claude Code 또는 Codex CLI가 필요합니다. Win
 PowerShell에서 실행합니다.
 
 ```powershell
-git clone https://github.com/minstaar/lecture-study-agent.git
+git clone --branch v0.1.0 https://github.com/minstaar/lecture-study-agent.git
 cd lecture-study-agent
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt -e .
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock -e .
 ```
+
+`requirements.lock`에는 v0.1.0을 확인한 정확한 버전이 들어 있습니다. 최신 코드를 받으려면 `--branch v0.1.0`을 빼고, 범위로 적은 `requirements.txt`로 설치하세요. 설치가 됐는지는 [2분 샘플](samples/ocw-6.0001-lec01/README.md)로 바로 확인할 수 있습니다.
 
 ### 2. 녹음과 PDF 준비하기
 
