@@ -30,8 +30,15 @@ COMPARISONS = [
     ("clova+noslide", "clova+aligned", "Q1 (주): 교정 시 슬라이드 유무"),
     ("clova+aligned", "clova+agent", "Q2: 1회 교정 vs 근거를 더 찾는 에이전트"),
     ("whisper", "whisper+hint", "Q3: Whisper 용어 힌트 유무"),
-    ("clova", "clova+aligned", "참고: 클로바노트 원본 vs 슬라이드 교정"),
+    ("clova", "clova+aligned", "참고: 기존 앱 전사 원본 vs 슬라이드 교정"),
 ]
+
+
+def shown(cond: str) -> str:
+    """Name a condition in the public docs. The baseline runs are stored as clova*.json (the voice-note app
+    whose export lsa/clova.py reads); the docs call it the app, since a Korean-tuned service transcribing an
+    English lecture is not a fair product comparison."""
+    return cond.replace("clova", "app")
 
 
 def read_gold(path: Path) -> list[str]:
@@ -136,20 +143,21 @@ def main() -> None:
               "정답 작성자가 소리만으로는 정할 수 없어 강의 문맥으로 정한 자리(수식 기호 θ, φ 9곳)는 **제외**했다. "
               "포함한 결과는 [real_lecture.context.md](real_lecture.context.md)."),
              "결과는 집계 수치만 공개합니다. 용어 재현율은 정답 용어 발화 중 맞게 받아 적은 비율입니다.", "",
-             "`clova`는 클로바노트 원본입니다. `noslide`는 슬라이드 없이 교정, `aligned`는 정렬된 슬라이드를 주고 교정, "
+             "`app`은 기존에 쓰던 한국어 음성 기록 앱의 전사본입니다. 한국어에 맞춰진 서비스로 영어 수업을 받아 적은 결과라, "
+             "서비스의 일반적인 성능을 뜻하지 않습니다. `noslide`는 슬라이드 없이 교정, `aligned`는 정렬된 슬라이드를 주고 교정, "
              "`agent`는 재검색을 허용한 교정입니다. `whisper`는 힌트 없이 전사한 조건이고, `whisper+hint`는 슬라이드 용어를 전사 힌트로 준 조건입니다.", "",
              "| 조건 | 용어 재현율 | 실제 발화에 없는 용어 삽입 |", "|---|---|---|"]
     for cond in sorted(table):
         rows = table[cond]
         f, sp, ex = sum(r.found for r in rows), sum(r.spoken for r in rows), sum(r.extra for r in rows)
-        lines.append(f"| {cond} | {f}/{sp} = {f / sp:.1%} | {ex} |")
+        lines.append(f"| {shown(cond)} | {f}/{sp} = {f / sp:.1%} | {ex} |")
     lines += ["", "| 비교 | A만 맞음 | B만 맞음 | McNemar p | 재현율 차이 95% CI (B−A) | 과잉 교정 차이 95% CI (B−A) |",
               "|---|---|---|---|---|---|"]
     for a, b, label in COMPARISONS:
         if a in table and b in table:
             bb, cc, p = mcnemar(found[a], found[b])
             ci_r, ci_o = bootstrap(table[a], table[b])
-            lines.append(f"| {label}: {a} → {b} | {bb} | {cc} | {p:.3g} | [{ci_r[0]:+.1%}, {ci_r[1]:+.1%}] | [{ci_o[0]:+.0f}, {ci_o[1]:+.0f}] |")
+            lines.append(f"| {label}: {shown(a)} → {shown(b)} | {bb} | {cc} | {p:.3g} | [{ci_r[0]:+.1%}, {ci_r[1]:+.1%}] | [{ci_o[0]:+.0f}, {ci_o[1]:+.0f}] |")
     lines += ["", "사전에 정한 주 검정은 Q1입니다. 나머지 비교는 탐색적으로 진행했으며 다중 비교 보정을 적용하지 않았습니다. 강의 한 편과 강의자 한 명의 녹음을 대상으로 했습니다."]
 
     if "clova" in table:
@@ -160,7 +168,7 @@ def main() -> None:
         for cond in ["clova+noslide", "clova+aligned", "clova+agent"]:
             if cond in table:
                 broke, fixed, _ = mcnemar(found["clova"], found[cond])
-                lines.append(f"| {cond} | {fixed} | {broke} | {sum(r.extra for r in table[cond]) - base_extra:+d} |")
+                lines.append(f"| {shown(cond)} | {fixed} | {broke} | {sum(r.extra for r in table[cond]) - base_extra:+d} |")
 
     # Secondary: whole-text scoring against the verbatim gold (where it exists).
     verb = {cid: d / "gold" / f"{cid}_verbatim.txt" for cid in clip_ids}
@@ -185,7 +193,7 @@ def main() -> None:
             err = sum(s.substitutions + s.deletions + s.insertions for s in ss)
             nt_tot = sum(s.words - s.term_total for s in ss)
             nt_err = sum(round(s.nonterm_wer * (s.words - s.term_total)) for s in ss)
-            lines.append(f"| {cond} | {err / words:.1%} | {nt_err / nt_tot:.1%} | "
+            lines.append(f"| {shown(cond)} | {err / words:.1%} | {nt_err / nt_tot:.1%} | "
                          f"{sum(s.substitutions for s in ss)}/{sum(s.deletions for s in ss)}/{sum(s.insertions for s in ss)} |")
     out = ROOT / "docs" / "results" / f"real_lecture{suffix}.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
