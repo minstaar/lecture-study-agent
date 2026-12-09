@@ -1,7 +1,7 @@
 """Q5 (revised): check the explanation layer against the raw layer with a local LLM judge,
 and compare with a second judge's saved verdicts.
 
-  python scripts/judge_q5.py --dir data/private/cv/1119 [--other q5/judge_claude.json]
+  python scripts/judge_q5.py --dir data/private/<lecture> [--other q5/judge_claude.json]
 
 Reads <dir>/q5/pieces.json (raw vs explanation per piece). Writes <dir>/q5/judge_qwen.json (private)
 and docs/results/explanation_layer.md (aggregates only).

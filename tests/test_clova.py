@@ -1,7 +1,7 @@
 from lsa.clova import parse_clova, text_between
 
-SAMPLE = """강의 11/19
-2026.11.19 목 오후 12:03 ・ 72분 8초
+SAMPLE = """강의 녹음
+2026.01.05 월 오전 10:00 ・ 72분 8초
 홍길동
 
 

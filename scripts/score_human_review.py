@@ -48,7 +48,7 @@ def reviewer_slide(ans: str, cands: list[int]) -> int | str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--review", default="data/private/review")
-    ap.add_argument("--ko", default="data/private/ai/1015")
+    ap.add_argument("--ko", required=True, help="Korean lecture dir")
     args = ap.parse_args()
     rv, ko = Path(args.review), Path(args.ko)
     key = json.loads((rv / "key.json").read_text(encoding="utf-8"))

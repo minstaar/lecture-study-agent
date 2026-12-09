@@ -1,6 +1,6 @@
 """Run the explanation layer (agent, A) and the plain rewrite (B) on time windows of the lecture.
 
-  python scripts/run_explain.py --dir data/private/cv/1119 --audio REC.m4a --slides A.pdf B.pdf \
+  python scripts/run_explain.py --dir data/private/<lecture> --audio REC.m4a --slides A.pdf B.pdf \
       --windows 600-720 900-1020            # development windows (seconds)
   python scripts/run_explain.py ... --q5    # the pre-registered Q5 clips
 

@@ -77,7 +77,7 @@ def embedding_similarity(chunks: list[Chunk], slides: list[Slide]) -> np.ndarray
 def similarity(chunks: list[Chunk], slides: list[Slide], language: str | None = "en") -> np.ndarray:
     """Word TF-IDF when speech and slides are in the same language (OCW: 76.4%, better than embeddings' 74.3%);
     multilingual embeddings when they differ (a Korean lecture on English slides shares almost no words with
-    them: 37.9% -> 49.2% on the 10/15 lecture, docs/results/align_cross.md)."""
+    them: 37.9% -> 49.2% on the Korean lecture, docs/results/align_cross.md)."""
     from lsa.lang import is_korean
 
     if language and is_korean(language) != is_korean(slides_language(slides)):

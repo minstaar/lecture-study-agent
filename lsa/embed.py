@@ -1,6 +1,6 @@
 """Multilingual sentence embeddings for aligning speech and slides written in different languages.
 
-A Korean lecture on English slides shares almost no words with them: in the 10/15 lecture only 232 of
+A Korean lecture on English slides shares almost no words with them: in the Korean lecture only 232 of
 1,986 nouns, Latin words and numbers in the transcript occur on the slides, mostly digits and single
 letters, because English terms are transcribed in Hangul ("로컬 스메틱" for local semantics). Word
 matching cannot align that. An embedding model trained on many languages compares meaning instead.

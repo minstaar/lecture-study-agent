@@ -1,6 +1,6 @@
 # 평가 데이터와 정답
 
-공개 강의 실험에는 MIT OpenCourseWare의 강의 영상·슬라이드 PDF·사람이 작성한 시각별 자막(VTT)을 사용했습니다. 실제 수업 평가는 강의 자료를 공개하지 않고 [실험 결과](results/real_lecture.md)와 [평가 계획](eval_protocol_real.md)을 남겼습니다.
+공개 강의 실험에는 MIT OpenCourseWare의 강의 영상·슬라이드 PDF·사람이 작성한 시각별 자막(VTT)을 사용했습니다. 실제 수업 평가는 강의 자료를 공개하지 않고 [실험 결과](results/real_lecture.md)와 [평가 계획](eval_protocol_real.md)을 남겼습니다. 실제 수업 녹음은 수업에서 허용된 범위에서 개인 학습용으로 했습니다. 녹음, 전사본, 강의자료는 공개하지 않고, 어느 수업인지 알 수 있는 정보도 가렸습니다.
 
 ## 공개 강의
 

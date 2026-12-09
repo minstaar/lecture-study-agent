@@ -9,7 +9,7 @@ The rule does not look at the slides, so the gold does not lean towards the slid
 conditions. Words the annotator marked unclear ([?]) and spellings listed in --exclude
 (the annotator's spelling of a word that could not be pinned down) are left out.
 
-  python scripts/build_term_gold.py --dir data/private/cv/1119 --exclude factoable nonlineary
+  python scripts/build_term_gold.py --dir data/private/<lecture> --exclude factoable nonlineary
 """
 
 from __future__ import annotations

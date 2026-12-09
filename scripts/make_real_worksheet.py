@@ -7,8 +7,8 @@ utterance boundaries so every condition is compared on exactly the same words.
 Everything written here goes to a private folder that git ignores.
 
   python scripts/make_real_worksheet.py --audio "tests/lecture/x.m4a" --clova "tests/lecture/x.txt" \
-      --slides data/private/cv/1119/slides_14.pdf data/private/cv/1119/slides_15.pdf \
-      --out data/private/cv/1119
+      --slides A.pdf B.pdf \
+      --out data/private/<lecture>
 """
 
 from __future__ import annotations

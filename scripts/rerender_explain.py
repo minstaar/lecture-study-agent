@@ -1,6 +1,6 @@
 """Re-render saved explanation-layer outputs with the current marking rules (no model call).
 
-  python scripts/rerender_explain.py --dir data/private/cv/1119 --file q5b/explain_v4.json --slides A.pdf B.pdf
+  python scripts/rerender_explain.py --dir data/private/<lecture> --file q5b/explain_v4.json --slides A.pdf B.pdf
 Writes <file stem>_rerendered.json next to the input.
 """
 

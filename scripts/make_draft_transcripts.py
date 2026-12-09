@@ -9,8 +9,8 @@ whole-text WER may therefore lean towards Whisper, and that is reported with the
 A word is blanked when it appears in the slide vocabulary, looks like code or an acronym,
 or is uncommon in everyday English (word frequency below 3.5).
 
-  python scripts/make_draft_transcripts.py --dir data/private/cv/1119 --clips clip2 clip3 ... \
-      --slides data/private/cv/1119/slides_14.pdf data/private/cv/1119/slides_15.pdf
+  python scripts/make_draft_transcripts.py --dir data/private/<lecture> --clips clip2 clip3 ... \
+      --slides A.pdf B.pdf
 """
 
 from __future__ import annotations

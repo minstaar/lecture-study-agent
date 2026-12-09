@@ -70,8 +70,8 @@ def notes_part(lines, key, part, lec: Lecture, audio, sids, out: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ko", default="data/private/ai/1015")
-    ap.add_argument("--en", default="data/private/cv/1119/workspace_retest")
+    ap.add_argument("--ko", required=True, help="Korean lecture dir")
+    ap.add_argument("--en", required=True, help="English lecture workdir")
     ap.add_argument("--out", default="data/private/review")
     ap.add_argument("--agree-sample", type=int, default=11)
     args = ap.parse_args()
@@ -98,7 +98,7 @@ def main() -> None:
              "강의를 들은 사람의 판정으로, Claude가 만든 정답과 에이전트의 결과를 확인합니다. 각 `판정:` 뒤에 적어 주세요.", "",
              "슬라이드 번호는 강의자료 PDF를 이어 붙인 번호입니다: "
              + ", ".join(f"{a}–{b}번 = `{Path(p).name}` {1}–{b - a + 1}쪽" for a, b, p in _ranges(lec)), "",
-             "## A. 슬라이드 정렬 (기초인공지능 10/15)", "",
+             "## A. 슬라이드 정렬 (한국어 수업)", "",
              "30초 구간마다 그때 화면에 있던 슬라이드를 고릅니다. 후보 번호(1/2)나 다른 슬라이드 번호, 모르면 `?`.",
              "후보가 하나뿐인 문항은 맞으면 `1`. 후보 순서는 무작위이고 누가 낸 답인지는 숨겼습니다.", ""]
     for k, (g, a) in enumerate(items, 1):
@@ -120,7 +120,7 @@ def main() -> None:
     notes_part(lines, key, "B", lec, audio, [3, 4, 39], out)
 
     en = Lecture(args.en)
-    lines += ["## C. (선택) 영어 노트 (컴퓨터비전 11/19)", "", "B와 같은 방식입니다.", ""]
+    lines += ["## C. (선택) 영어 노트 (영어 수업)", "", "B와 같은 방식입니다.", ""]
     notes_part(lines, key, "C", en, load_audio(en.meta["audio"]), [6], out)
 
     (out / "review.md").write_text("\n".join(lines), encoding="utf-8")
