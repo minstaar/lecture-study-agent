@@ -1,12 +1,12 @@
 [project]
 name = "lecture-study-agent"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local MCP tools that let an AI agent write study notes with source quotes and time marks from a lecture recording and its slides."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-# Ranges that the code needs. requirements.lock pins the exact versions the v0.1.0 release was checked with.
+# Ranges that the code needs. requirements.lock pins the exact versions the latest release was checked with.
 dependencies = [
     "pymupdf>=1.24",
     "faster-whisper>=1.1",

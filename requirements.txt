@@ -1,4 +1,4 @@
-# Version ranges. For the exact versions v0.1.0 was checked with, install requirements.lock instead.
+# Version ranges. For the exact versions the latest release was checked with, install requirements.lock instead.
 pymupdf>=1.24
 faster-whisper>=1.1
 jiwer>=3.0

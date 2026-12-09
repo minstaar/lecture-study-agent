@@ -1,4 +1,4 @@
-# Exact versions lecture-study-agent v0.1.0 was checked with (Windows 11, Python 3.13, fresh venv, 49 tests passing).
+# Exact versions lecture-study-agent v0.1.0 and v0.1.1 were checked with (Windows 11, Python 3.13, fresh venv, 49 tests passing).
 # Install:  python -m pip install -r requirements.lock -e .
 # Made with: pip freeze --exclude-editable after installing requirements.txt; Windows-only wheels are marked.
 annotated-doc==0.0.7
