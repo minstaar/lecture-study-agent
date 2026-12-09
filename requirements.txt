@@ -1,3 +1,4 @@
+# Version ranges. For the exact versions v0.1.0 was checked with, install requirements.lock instead.
 pymupdf>=1.24
 faster-whisper>=1.1
 jiwer>=3.0
@@ -5,8 +6,9 @@ rapidfuzz>=3.0
 wordfreq>=3.0
 kiwipiepy>=0.20  # Korean morphemes (lsa/lang.py)
 sentence-transformers>=3.0  # multilingual embeddings for cross-language alignment (lsa/embed.py)
-anthropic>=0.40
 scikit-learn>=1.4
+scipy>=1.11  # statistical tests in scripts/
+pillow>=10  # scripts/visual_check.py
 numpy>=1.26
 pytest>=8.0
 # PyAV (av) is installed with faster-whisper and is used to read video frames and audio.

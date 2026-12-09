@@ -27,3 +27,6 @@ data/private/
 
 # Gold for the private lecture clips belongs in data/private/, never in the public gold folder
 data/gold/clip*
+
+# Public test sample (MIT OCW, CC BY-NC-SA 4.0): small enough to ship
+!samples/**/*.wav
