@@ -10,13 +10,15 @@ Variants
   embed_s    embed, standardised per chunk and scaled to TF-IDF's typical spread (SPREAD): the path's
              skip/back costs were set on TF-IDF's scale, and embedding scores spread 2.7x wider (0.064 vs
              0.024 per chunk on OCW). Centring alone changes nothing (the path is invariant to a per-chunk
-             shift). On OCW scales 0.01-0.024 all gave 74-75%; the rule (match TF-IDF's spread) was fixed
-             before the test lecture was run
+             shift). On OCW scales 0.005-0.024 gave 74.3-76.1% and 0.03-0.1 gave 69.6-72.7% (--scales);
+             the rule (match TF-IDF's spread) was fixed before the test lecture was run
   hybrid     tfidf + embed_s. Added AFTER the first test run showed the two fail in different places
              (TF-IDF matches numbers and formulas, embeddings match meaning); its test result is post hoc
 
 Usage:  python scripts/eval_align_cross.py [--test DIR]   (DIR holds gold_alignment.json, the slide PDFs
         listed in workspace/lecture.json, and workspace/transcript.json)
+        python scripts/eval_align_cross.py --scales        (OCW only: embed_s accuracy for several SPREAD
+        values, to show how much the choice of 0.024 matters; also prints the measured spreads)
 """
 
 from __future__ import annotations
@@ -75,18 +77,51 @@ def show(title, res):
         print(f"  {name:8s} n={n:3d}  path {ok / n:6.1%}  ±1 {near / n:6.1%}  best-slide-only {top / n:6.1%}")
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--test")
-    ap.add_argument("--variants", default="tfidf,embed,embed_s,hybrid")
-    args = ap.parse_args()
-    variants = args.variants.split(",")
-    total: dict = {}
+def ocw_lectures():
     for lec in sorted(GOLD.iterdir()):
         slides = load_slides(RAW / lec.name / "slides.pdf")
         segs = load(lec / "alignment.json", parse_vtt(RAW / lec.name / "captions.vtt"))
         stt = json.loads((WORK / lec.name / "stt" / "large-v3__none.json").read_text(encoding="utf-8"))["segments"]
         chunks = [c for c in make_chunks(stt) if segs[0].start <= (c.start + c.end) / 2 < segs[-1].end]
+        yield lec, slides, segs, chunks
+
+
+SCALES = (0.005, 0.01, 0.015, 0.02, 0.024, 0.03, 0.04, 0.064, 0.1)
+
+
+def scale_sweep() -> None:
+    """embed_s on OCW with SPREAD replaced by each value in SCALES (path accuracy against the gold)."""
+    t_std, e_std, hits, n = [], [], {s: 0 for s in SCALES}, 0
+    for lec, slides, segs, chunks in ocw_lectures():
+        t = tfidf_similarity(chunks, slides, "en")
+        e = encode([c.text for c in chunks]) @ encode([f"{s.title}. {s.text}" for s in slides]).T
+        t_std += list(t.std(axis=1))
+        e_std += list(e.std(axis=1))
+        z = (e - e.mean(axis=1, keepdims=True)) / (e.std(axis=1, keepdims=True) + 1e-9)
+        gold = [slide_at(segs, (c.start + c.end) / 2) for c in chunks]
+        n += sum(1 for g in gold if g)
+        for s in SCALES:
+            path = align(chunks, slides, sim=s * z)
+            hits[s] += sum(1 for i, g in enumerate(gold) if g and path[i].slide in g)
+    print(f"mean per-chunk spread (std over slides) on OCW: TF-IDF {np.mean(t_std):.4f}, "
+          f"embeddings {np.mean(e_std):.4f} ({np.mean(e_std) / np.mean(t_std):.1f}x)")
+    print(f"embed_s path accuracy on OCW ({n} chunks) by scale:")
+    for s in SCALES:
+        print(f"  {s:<6} {hits[s] / n:6.1%}{'  <- SPREAD' if s == SPREAD else ''}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--test")
+    ap.add_argument("--variants", default="tfidf,embed,embed_s,hybrid")
+    ap.add_argument("--scales", action="store_true")
+    args = ap.parse_args()
+    if args.scales:
+        scale_sweep()
+        return
+    variants = args.variants.split(",")
+    total: dict = {}
+    for lec, slides, segs, chunks in ocw_lectures():
         r = score(chunks, slides, lambda c: slide_at(segs, (c.start + c.end) / 2), variants, "en")
         show(f"OCW {lec.name}", r)
         for k, v in r.items():

@@ -67,7 +67,8 @@ def slides_language(slides: list[Slide]) -> str:
 def embedding_similarity(chunks: list[Chunk], slides: list[Slide]) -> np.ndarray:
     """Multilingual embedding similarity, standardised per chunk and scaled to TF-IDF's typical spread, because
     the path's skip/back costs were set on TF-IDF's scale. Chosen on the OCW lectures (scripts/eval_align_cross.py):
-    scales 0.01-0.024 all gave 74-75% there; the rule "match TF-IDF's spread" was fixed before the Korean test."""
+    scales 0.005-0.024 gave 74.3-76.1% there, larger ones less (eval_align_cross.py --scales); the rule "match
+    TF-IDF's spread" was fixed before the Korean test."""
     from lsa.embed import encode
 
     e = encode([c.text for c in chunks]) @ encode([f"{s.title}. {s.text}" for s in slides]).T
